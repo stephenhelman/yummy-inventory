@@ -13,5 +13,35 @@
       "preview": "vista previa",
       "local": "local"
     }
+  },
+  "login": {
+    "title": "Iniciar sesión",
+    "chooseName": "Toca tu nombre",
+    "enterPin": "Ingresa tu PIN",
+    "hello": "Hola, {name}",
+    "back": "Atrás",
+    "delete": "Borrar",
+    "noUsers": "Aún no hay cuentas. Pide al dueño que las cree.",
+    "language": "Idioma",
+    "devBanner": "Modo de desarrollo: el personal puede entrar desde un navegador.",
+    "pinProgress": "{entered} de {total} dígitos",
+    "role": {
+      "owner": "Dueño",
+      "manager": "Gerente",
+      "staff": "Personal"
+    },
+    "error": {
+      "wrongPin": "PIN incorrecto. {left, plural, one {Queda # intento} other {Quedan # intentos}}.",
+      "locked": "Demasiados intentos fallidos. Intenta de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "deviceLimit": "Esta cuenta está configurada en otro teléfono. Pregunta a un gerente.",
+      "notInstalled": "El personal entra desde la app instalada.",
+      "invalid": "No se pudo entrar. Intenta de nuevo o pregunta a un gerente.",
+      "generic": "No se pudo entrar. Revisa tu conexión e intenta de nuevo."
+    },
+    "install": {
+      "title": "Instala la app para entrar",
+      "body": "El personal usa la app de Yummy Inventory en la pantalla de inicio. Instálala y ábrela desde ahí.",
+      "link": "Muéstrame cómo"
+    }
   }
 }

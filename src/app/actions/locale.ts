@@ -1,11 +1,10 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { getAuth } from "@/lib/auth/guard";
-import { cookieSecure } from "@/lib/auth/env";
 import { saveUserLocale } from "@/lib/auth/locale";
-import { isLocale, LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from "@/i18n/config";
+import { isLocale } from "@/i18n/config";
+import { writeLocaleCookie } from "@/i18n/cookie";
 
 /**
  * Switch language. Always sets the `locale` cookie. When signed in, also saves it on the user,
@@ -13,15 +12,7 @@ import { isLocale, LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from "@/i18n/config";
  */
 export async function setLocale(locale: string): Promise<{ ok: boolean }> {
   if (!isLocale(locale)) return { ok: false };
-
-  (await cookies()).set(LOCALE_COOKIE, locale, {
-    httpOnly: false,
-    secure: cookieSecure(),
-    sameSite: "lax",
-    path: "/",
-    maxAge: LOCALE_COOKIE_MAX_AGE,
-  });
-
+  await writeLocaleCookie(locale);
   const user = await getAuth();
   if (user) await saveUserLocale(db, user.id, locale);
   return { ok: true };

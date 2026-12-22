@@ -13,5 +13,35 @@
       "preview": "preview",
       "local": "local"
     }
+  },
+  "login": {
+    "title": "Sign in",
+    "chooseName": "Tap your name",
+    "enterPin": "Enter your PIN",
+    "hello": "Hi, {name}",
+    "back": "Back",
+    "delete": "Delete",
+    "noUsers": "No accounts yet. Ask the owner to set them up.",
+    "language": "Language",
+    "devBanner": "Dev mode: staff can sign in from a browser.",
+    "pinProgress": "{entered} of {total} digits entered",
+    "role": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "staff": "Staff"
+    },
+    "error": {
+      "wrongPin": "Wrong PIN. {left, plural, one {# try left} other {# tries left}}.",
+      "locked": "Too many wrong tries. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "deviceLimit": "This account is set up on another phone. Ask a manager.",
+      "notInstalled": "Staff sign in from the installed app.",
+      "invalid": "Could not sign in. Try again or ask a manager.",
+      "generic": "Could not sign in. Check your connection and try again."
+    },
+    "install": {
+      "title": "Install the app to sign in",
+      "body": "Staff use the Yummy Inventory app on the Home Screen. Install it, then open it from your Home Screen.",
+      "link": "Show me how"
+    }
   }
 }

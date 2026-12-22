@@ -1,0 +1,247 @@
+.page {
+  display: grid;
+  place-items: start center;
+  min-height: 100dvh;
+  padding: var(--space-4) var(--space-3);
+}
+
+.card {
+  width: 100%;
+  max-width: 26rem;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.header {
+  text-align: center;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.title {
+  font-size: 1.75rem;
+  color: var(--accent);
+}
+
+.subtitle {
+  color: var(--muted);
+}
+
+.devBanner {
+  background: #fef3c7;
+  color: #78350f;
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+}
+
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.nameButton {
+  width: 100%;
+  min-height: 4rem;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  padding: var(--space-2);
+  border: 2px solid #ead9c8;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+
+.nameButton:active {
+  transform: scale(0.97);
+}
+
+.nameButton:focus-visible,
+.key:focus-visible,
+.back:focus-visible,
+.lang:focus-visible,
+.installLink:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.name {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.role {
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pad {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 1.5rem;
+}
+
+.dot {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: transparent;
+  transition: background 100ms ease;
+}
+
+.dotFilled {
+  background: var(--accent);
+}
+
+.message {
+  min-height: 2.75rem;
+  text-align: center;
+  color: #b91c1c;
+  font-size: 0.95rem;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.key {
+  min-height: 4rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 1px 0 #ead9c8, 0 0 0 1px #ead9c8;
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--fg);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 100ms ease;
+}
+
+.key:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.key:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.keyQuiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.shake {
+  animation: shake 400ms ease;
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-8px);
+  }
+  40%,
+  80% {
+    transform: translateX(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shake {
+    animation: none;
+  }
+  .nameButton,
+  .key {
+    transition: none;
+  }
+}
+
+.back {
+  justify-self: center;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.install {
+  background: #fff;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.installTitle {
+  font-size: 1.1rem;
+}
+
+.installLink {
+  justify-self: start;
+  min-height: 2.75rem;
+  display: inline-grid;
+  place-content: center;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.lang {
+  min-height: 2.75rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
