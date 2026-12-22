@@ -16,13 +16,16 @@
     "db:migrate:dev": "tsx scripts/check-env.ts && prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "vercel-build": "sh scripts/vercel-build.sh",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "db:seed": "tsx scripts/seed.ts",
+    "db:seed:dry": "tsx scripts/seed.ts --dry-run"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
     "@prisma/adapter-neon": "7.10.1",
     "@prisma/client": "7.10.1",
     "bcryptjs": "3.0.3",
+    "csv-parse": "7.0.3",
     "date-fns": "4.4.0",
     "date-fns-tz": "3.2.0",
     "dotenv": "18.0.10",

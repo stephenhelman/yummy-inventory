@@ -25,3 +25,6 @@ src/generated/
 
 # logs
 npm-debug.log*
+
+# seed review report (generated each run)
+data/seed/review-report.md
