@@ -1,0 +1,11 @@
+// Sprint 0: generator + datasource only. Models arrive in Sprint 1.
+// Connection URLs are configured in prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
