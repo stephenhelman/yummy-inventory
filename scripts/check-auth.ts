@@ -30,8 +30,20 @@ async function main() {
   const { MAX_ACCURACY_METERS, MAX_READING_AGE_MS, evaluateFence, haversineMeters, parseGeoInput } = await import(
     "../src/lib/geo/fence"
   );
+  const { MAX_RADIUS_METERS, MIN_RADIUS_METERS, GeoSettingsError, recordCountStartCheck, updateStoreGeo } = await import(
+    "../src/lib/auth/geo"
+  );
+  const { locateForLoginGrid } = await import("../src/lib/auth/login");
 
   const storeId = await getStoreId();
+  // The dev store may have no coordinates (or the real shop's). Use a fixed test fence for the run and
+  // restore whatever was there at the end. (Direct updates here are not audited; updateStoreGeo tests are.)
+  const originalFence = await db.store.findUniqueOrThrow({
+    where: { id: storeId },
+    select: { geoLat: true, geoLng: true, geoRadiusMeters: true },
+  });
+  const TEST_FENCE = { geoLat: 31.7619, geoLng: -106.485, geoRadiusMeters: 150 };
+  await db.store.update({ where: { id: storeId }, data: TEST_FENCE });
   const owner = await db.user.findFirstOrThrow({ where: { role: "OWNER", storeId } });
   const actor = { id: owner.id, storeId, role: owner.role };
 
@@ -66,8 +78,17 @@ async function main() {
   };
   const pinFor = (role: string) => (role === "STAFF" ? STAFF_PIN : MGR_PIN);
   const wrongFor = (role: string) => (role === "STAFF" ? "1357" : "135790");
-  const login = (userId: string, pin: string, deviceIdHash: string, installed = true) =>
-    attemptLogin({ userId, pin, deviceIdHash, installed, userAgent: "check-auth" });
+  // A fresh reading `meters` due north of the test shop (1 degree of latitude is about 111,195 m).
+  const readingAt = (meters: number, accuracy = 10, ageMs = 0) => ({
+    kind: "fix" as const,
+    lat: TEST_FENCE.geoLat + meters / 111_194.93,
+    lng: TEST_FENCE.geoLng,
+    accuracy,
+    timestamp: Date.now() - ageMs,
+  });
+  // Default: standing in the shop, so the older (pre-geofence) login checks keep testing what they test.
+  const login = (userId: string, pin: string, deviceIdHash: string, installed = true, geo: unknown = readingAt(5)) =>
+    attemptLogin({ userId, pin, deviceIdHash, installed, userAgent: "check-auth", geo });
   const reasons = async (userId: string) => {
     const rows = await db.authAttempt.findMany({ where: { userId }, select: { reason: true } });
     const out: Record<string, number> = {};
@@ -530,6 +551,208 @@ async function main() {
     }
   });
 
+  // ---------- geofence against the database ----------
+  const attemptsFor = (userId: string) =>
+    db.authAttempt.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+
+  check("geo login: STAFF outside the fence is refused, logged with location, and not counted as a wrong PIN", async () => {
+    const u = await newUser("STAFF");
+    const dev = newDevice();
+    const r = await login(u.id, STAFF_PIN, dev, true, readingAt(800));
+    assert(!r.ok && r.code === "GEO_BLOCKED", "blocked");
+    eq(r.ok === false && r.code === "GEO_BLOCKED" ? r.reason : "", "OUTSIDE", "reason");
+    const row = (await attemptsFor(u.id)).at(-1);
+    eq(row?.reason, "GEO_OUTSIDE", "attempt reason");
+    eq(row?.success, false, "attempt not a success");
+    eq(row?.insideFence, false, "server verdict recorded");
+    assert(row?.geoLat != null && row?.geoLng != null && row?.geoAccuracy != null, "location recorded on the attempt");
+    const fresh = await db.user.findUniqueOrThrow({ where: { id: u.id } });
+    eq(fresh.pinAttempts, 0, "pinAttempts untouched");
+    eq(fresh.pinLastFailedAt, null, "pinLastFailedAt untouched");
+    eq(await db.device.count({ where: { userId: u.id } }), 0, "no device bound");
+    eq(await db.session.count({ where: { userId: u.id } }), 0, "no session created");
+    eq(await db.geoCheck.count({ where: { userId: u.id } }), 0, "no GeoCheck without a session");
+    // Walking in and trying again works, on the same device.
+    const again = await login(u.id, STAFF_PIN, dev, true, readingAt(20));
+    assert(again.ok, "inside works afterwards");
+  });
+
+  check("geo login: STAFF inside gets a GeoCheck tied to the new session, and a located SUCCESS attempt", async () => {
+    const u = await newUser("STAFF");
+    const r = await login(u.id, STAFF_PIN, newDevice(), true, readingAt(40, 25));
+    assert(r.ok, "login ok");
+    const session = await db.session.findFirstOrThrow({ where: { userId: u.id } });
+    const gc = await db.geoCheck.findMany({ where: { userId: u.id } });
+    eq(gc.length, 1, "one GeoCheck");
+    eq(gc[0].sessionId, session.id, "tied to the session");
+    eq(gc[0].reason, "OK", "reason");
+    eq(gc[0].insideFence, true, "inside");
+    eq(gc[0].detail, null, "no detail");
+    assert(gc[0].lat != null && gc[0].accuracy === 25, "coordinates and accuracy stored");
+    const ok = (await attemptsFor(u.id)).find((a) => a.reason === "SUCCESS");
+    eq(ok?.insideFence, true, "SUCCESS attempt records the verdict");
+    assert(ok?.geoLat != null, "SUCCESS attempt has coordinates");
+  });
+
+  check("geo login: denied, unavailable, timeout, poor accuracy, stale, missing and malformed each log their own reason", async () => {
+    const cases: [string, unknown, string, string | null][] = [
+      ["denied", { kind: "error", error: "DENIED" }, "GEO_DENIED", null],
+      ["unavailable", { kind: "error", error: "UNAVAILABLE" }, "GEO_UNAVAILABLE", null],
+      ["timeout", { kind: "error", error: "TIMEOUT" }, "GEO_TIMEOUT", "TIMEOUT"],
+      ["poor accuracy", readingAt(30, MAX_ACCURACY_METERS + 50), "GEO_POOR_ACCURACY", "POOR_ACCURACY"],
+      ["stale", readingAt(30, 10, MAX_READING_AGE_MS + 5000), "GEO_STALE", "STALE"],
+      ["missing", null, "GEO_BAD_INPUT", "BAD_INPUT"],
+      ["malformed", { kind: "fix", lat: "x" }, "GEO_BAD_INPUT", "BAD_INPUT"],
+    ];
+    for (const [label, geo, reason, detail] of cases) {
+      const u = await newUser("STAFF");
+      const r = await login(u.id, STAFF_PIN, newDevice(), true, geo);
+      assert(!r.ok && r.code === "GEO_BLOCKED", `${label}: blocked`);
+      eq(r.ok === false && r.code === "GEO_BLOCKED" ? r.detail : "x", detail, `${label}: detail returned to the app`);
+      eq((await attemptsFor(u.id)).at(-1)?.reason, reason, `${label}: attempt reason`);
+      eq((await db.user.findUniqueOrThrow({ where: { id: u.id } })).pinAttempts, 0, `${label}: not counted`);
+    }
+  });
+
+  check("geo login: the PIN is still checked first, so a wrong PIN outside the fence counts and a right one does not", async () => {
+    const u = await newUser("STAFF");
+    const dev = newDevice();
+    const wrong = await login(u.id, wrongFor("STAFF"), dev, true, readingAt(900));
+    assert(!wrong.ok && wrong.code === "WRONG_PIN" && wrong.attemptsLeft === 4, "wrong PIN is WRONG_PIN, not a geo message");
+    const right = await login(u.id, STAFF_PIN, dev, true, readingAt(900));
+    assert(!right.ok && right.code === "GEO_BLOCKED", "right PIN outside is a geo block");
+    const fresh = await db.user.findUniqueOrThrow({ where: { id: u.id } });
+    eq(fresh.pinAttempts, 0, "the correct PIN reset the counter, and the geo block added nothing");
+  });
+
+  check("geo login: the fence comes before the device bind, so an outside login never binds a device", async () => {
+    const u = await newUser("STAFF");
+    const first = newDevice();
+    const outside = await login(u.id, STAFF_PIN, first, true, readingAt(700));
+    assert(!outside.ok && outside.code === "GEO_BLOCKED", "blocked outside");
+    eq(await db.device.count({ where: { userId: u.id } }), 0, "nothing bound");
+    assert((await login(u.id, STAFF_PIN, newDevice(), true, readingAt(10))).ok, "a different phone can still bind once inside");
+  });
+
+  check("geo login: a store with no coordinates blocks STAFF (fail closed) and still lets a MANAGER in", async () => {
+    const s = await newUser("STAFF");
+    const m = await newUser("MANAGER");
+    await db.store.update({ where: { id: storeId }, data: { geoLat: null, geoLng: null } });
+    try {
+      const r = await login(s.id, STAFF_PIN, newDevice(), true, readingAt(0));
+      assert(!r.ok && r.code === "GEO_BLOCKED" && r.detail === "NOT_CONFIGURED", "staff blocked, detail NOT_CONFIGURED");
+      eq((await attemptsFor(s.id)).at(-1)?.reason, "GEO_NOT_CONFIGURED", "attempt reason");
+      assert((await login(m.id, MGR_PIN, newDevice(), false, null)).ok, "manager still signs in");
+    } finally {
+      await db.store.update({ where: { id: storeId }, data: { geoLat: TEST_FENCE.geoLat, geoLng: TEST_FENCE.geoLng } });
+    }
+  });
+
+  check("geo login: MANAGER signs in from anywhere (EXEMPT, location kept), and with no reading at all", async () => {
+    const m1 = await newUser("MANAGER");
+    const far = await login(m1.id, MGR_PIN, newDevice(), false, readingAt(30_000, 15));
+    assert(far.ok, "far away");
+    const g1 = await db.geoCheck.findFirstOrThrow({ where: { userId: m1.id } });
+    eq(g1.reason, "EXEMPT", "EXEMPT");
+    eq(g1.insideFence, false, "recorded as not inside");
+    assert(g1.lat != null && g1.lng != null, "location kept");
+
+    const m2 = await newUser("MANAGER");
+    const none = await login(m2.id, MGR_PIN, newDevice(), false, { kind: "error", error: "DENIED" });
+    assert(none.ok, "location denied");
+    const g2 = await db.geoCheck.findFirstOrThrow({ where: { userId: m2.id } });
+    eq(g2.reason, "EXEMPT", "EXEMPT");
+    eq(g2.lat, null, "no coordinates when denied");
+
+    const m3 = await newUser("MANAGER");
+    assert((await login(m3.id, MGR_PIN, newDevice(), false, null)).ok, "no reading at all");
+  });
+
+  check("locateForLoginGrid: staff names only come back from a verified reading", async () => {
+    const s = await newUser("STAFF");
+    const inside = await locateForLoginGrid(readingAt(10));
+    eq(inside.reason, "OK", "inside");
+    assert(inside.staff.some((u) => u.id === s.id), "staff listed when inside");
+    assert(inside.staff.every((u) => u.role === "STAFF"), "only staff in the staff list");
+    for (const [label, geo] of [
+      ["outside", readingAt(900)],
+      ["denied", { kind: "error", error: "DENIED" }],
+      ["poor accuracy", readingAt(10, 500)],
+      ["nothing", undefined],
+      ["forged inside flag", { kind: "fix", lat: 0, lng: 0, accuracy: 5, timestamp: Date.now(), inside: true }],
+    ] as [string, unknown][]) {
+      const r = await locateForLoginGrid(geo);
+      eq(r.staff.length, 0, `${label}: no staff names`);
+      assert(r.reason !== "OK", `${label}: not OK`);
+    }
+    eq((await locateForLoginGrid(readingAt(10, 500))).detail, "POOR_ACCURACY", "poor accuracy is distinguishable");
+    eq(await db.authAttempt.count({ where: { userId: null, createdAt: { gt: new Date(Date.now() - 60_000) }, reason: { startsWith: "GEO_" } } }), 0, "grid checks write nothing");
+  });
+
+  check("recordCountStartCheck: writes one GeoCheck per call; STAFF outside are not allowed, leaders always are", async () => {
+    const s = await newUser("STAFF");
+    const dev = newDevice();
+    const r = await login(s.id, STAFF_PIN, dev, true);
+    assert(r.ok, "login");
+    const session = await db.session.findFirstOrThrow({ where: { userId: s.id } });
+    const user = { id: s.id, role: "STAFF" as const, storeId };
+
+    const inside = await recordCountStartCheck(db, user, session.id, readingAt(15));
+    assert(inside.allowed && inside.reason === "OK", "inside allowed");
+    const outside = await recordCountStartCheck(db, user, session.id, readingAt(1200));
+    assert(!outside.allowed && outside.reason === "OUTSIDE", "outside refused");
+    const denied = await recordCountStartCheck(db, user, session.id, { kind: "error", error: "DENIED" });
+    assert(!denied.allowed && denied.reason === "DENIED", "denied refused");
+    const rows = await db.geoCheck.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: "asc" } });
+    eq(rows.length, 4, "login check plus three count-start checks, allowed or not");
+    eq(rows[1].id, inside.geoCheckId, "returned id matches the row");
+    eq(rows[2].insideFence, false, "outside row records the verdict");
+
+    const m = await newUser("MANAGER");
+    assert((await login(m.id, MGR_PIN, newDevice(), false)).ok, "manager login");
+    const ms = await db.session.findFirstOrThrow({ where: { userId: m.id } });
+    const lead = await recordCountStartCheck(db, { id: m.id, role: "MANAGER", storeId }, ms.id, readingAt(50_000));
+    assert(lead.allowed && lead.reason === "EXEMPT", "manager allowed from anywhere");
+  });
+
+  check("updateStoreGeo: OWNER only, validated, audited with before and after", async () => {
+    const before = await db.auditLog.count({ where: { action: "store.geo.update" } });
+    let managerErr: unknown;
+    try {
+      await updateStoreGeo(db, managerActor, { lat: 31.7, lng: -106.4, radiusMeters: 150 });
+    } catch (e) {
+      managerErr = e;
+    }
+    assert(managerErr instanceof ForbiddenError, "manager refused");
+    for (const [label, input] of [
+      ["lat 91", { lat: 91, lng: 0, radiusMeters: 150 }],
+      ["lat NaN", { lat: NaN, lng: 0, radiusMeters: 150 }],
+      ["lng -181", { lat: 0, lng: -181, radiusMeters: 150 }],
+      [`radius ${MIN_RADIUS_METERS - 1}`, { lat: 0, lng: 0, radiusMeters: MIN_RADIUS_METERS - 1 }],
+      [`radius ${MAX_RADIUS_METERS + 1}`, { lat: 0, lng: 0, radiusMeters: MAX_RADIUS_METERS + 1 }],
+      ["radius 150.5", { lat: 0, lng: 0, radiusMeters: 150.5 }],
+    ] as [string, { lat: number; lng: number; radiusMeters: number }][]) {
+      let err: unknown;
+      try {
+        await updateStoreGeo(db, actor, input);
+      } catch (e) {
+        err = e;
+      }
+      assert(err instanceof GeoSettingsError, `${label} rejected`);
+    }
+    eq((await db.store.findUniqueOrThrow({ where: { id: storeId } })).geoRadiusMeters, 150, "nothing changed by the rejected calls");
+    eq(await db.auditLog.count({ where: { action: "store.geo.update" } }), before, "rejected calls wrote no audit rows");
+
+    await updateStoreGeo(db, actor, { lat: TEST_FENCE.geoLat, lng: TEST_FENCE.geoLng, radiusMeters: MIN_RADIUS_METERS });
+    const row = await db.auditLog.findFirstOrThrow({ where: { action: "store.geo.update" }, orderBy: { createdAt: "desc" } });
+    eq(row.userId, owner.id, "actor recorded");
+    const a = row.after as { radiusMeters: number };
+    const b = row.before as { radiusMeters: number };
+    eq(a.radiusMeters, MIN_RADIUS_METERS, "after");
+    eq(b.radiusMeters, 150, "before");
+    await updateStoreGeo(db, actor, { lat: TEST_FENCE.geoLat, lng: TEST_FENCE.geoLng, radiusMeters: 150 });
+  });
+
   // ---------- run ----------
   let failed = 0;
   try {
@@ -548,9 +771,11 @@ async function main() {
     await db.authAttempt.deleteMany({
       where: { OR: [{ userId: { in: created } }, { deviceIdHash: { in: deviceHashes } }] },
     });
+    await db.geoCheck.deleteMany({ where: { userId: { in: created } } });
     await db.session.deleteMany({ where: { userId: { in: created } } });
     await db.device.deleteMany({ where: { userId: { in: created } } });
     await db.user.deleteMany({ where: { id: { in: created } } });
+    await db.store.update({ where: { id: storeId }, data: originalFence }); // put the dev store's fence back
     await db.$disconnect();
   }
   console.log(failed === 0 ? `\ncheck:auth passed (${checks.length} checks).` : `\ncheck:auth FAILED (${failed} of ${checks.length}).`);

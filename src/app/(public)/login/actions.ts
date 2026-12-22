@@ -43,6 +43,8 @@ export async function login(userId: string, pin: string, installed: boolean): Pr
         return { ok: false, code: "WRONG_PIN", attemptsLeft: result.attemptsLeft };
       case "LOCKED":
         return { ok: false, code: "LOCKED", lockedUntil: result.lockedUntil?.toISOString() ?? null };
+      case "GEO_BLOCKED":
+        return { ok: false, code: "GEO_BLOCKED", reason: result.reason, detail: result.detail };
       default:
         return { ok: false, code: result.code };
     }

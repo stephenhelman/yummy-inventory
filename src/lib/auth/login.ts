@@ -1,17 +1,20 @@
 import type { Role } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { logAuthAttempt } from "./audit";
+import { attemptGeo, authReasonForFence, checkFence, geoCheckData } from "./geo";
 import { bindDevice, deviceLabel } from "./device";
 import { browserStaffLoginAllowed } from "./env";
 import { LOCKOUT, dummyCompare, pinLengthFor, registerCorrectPin, registerWrongPin, verifyPinHash } from "./pin";
 import { createSession } from "./session";
+import type { FenceDetail } from "@/lib/geo/fence";
 
 // The login orchestrator. It never touches cookies: the server action sets them from the
 // result, so scripts can call this directly.
 //
 // Order (docs/SPRINT_PLAN.md section 4): load user -> lock check -> verify PIN (wrong PIN is
-// counted atomically) -> installed check -> lock the user row -> bind device -> create session.
-// A device or installed-app rejection after a correct PIN is NOT a failed attempt.
+// counted atomically) -> installed check -> geofence (STAFF) -> lock the user row -> bind device ->
+// create session (+ GeoCheck). A device, installed-app or fence rejection after a correct PIN is NOT
+// a failed attempt.
 
 export interface LoginInput {
   userId: string;
@@ -19,6 +22,8 @@ export interface LoginInput {
   deviceIdHash: string;
   /** Reported by the browser; the server cannot verify it. */
   installed: boolean;
+  /** The browser's location reading (untrusted; parsed and judged by the server). Required for STAFF in practice. */
+  geo?: unknown;
   userAgent?: string | null;
   now?: Date;
 }
@@ -28,7 +33,9 @@ export type LoginFailure =
   | { ok: false; code: "WRONG_PIN"; attemptsLeft: number }
   | { ok: false; code: "LOCKED"; lockedUntil: Date | null }
   | { ok: false; code: "DEVICE_LIMIT" }
-  | { ok: false; code: "NOT_INSTALLED" };
+  | { ok: false; code: "NOT_INSTALLED" }
+  // STAFF outside the fence, or location denied/unavailable. `detail` lets the app say why (e.g. POOR_ACCURACY).
+  | { ok: false; code: "GEO_BLOCKED"; reason: "OUTSIDE" | "DENIED" | "UNAVAILABLE"; detail: FenceDetail | null };
 
 export type LoginResult =
   | {
@@ -112,6 +119,13 @@ export async function attemptLogin(input: LoginInput): Promise<LoginResult> {
     return { ok: false, code: "NOT_INSTALLED" };
   }
 
+  // Geofence. STAFF must be inside; MANAGER and OWNER are exempt (their location is still recorded).
+  const fence = await checkFence(db, { role: user.role, rawInput: input.geo, storeId, now });
+  if (!fence.allowed) {
+    await logAuthAttempt(db, { ...common, success: false, reason: authReasonForFence(fence), geo: attemptGeo(fence) });
+    return { ok: false, code: "GEO_BLOCKED", reason: fence.reason === "OUTSIDE" || fence.reason === "DENIED" ? fence.reason : "UNAVAILABLE", detail: fence.detail };
+  }
+
   const outcome = await db.$transaction(async (tx) => {
     // Serialize logins for this user so two simultaneous first logins cannot both bind.
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
@@ -134,7 +148,8 @@ export async function attemptLogin(input: LoginInput): Promise<LoginResult> {
     }
 
     const session = await createSession(tx, { userId: user.id, deviceId: bound.deviceId, role: locked.role, now });
-    await logAuthAttempt(tx, { ...common, success: true, reason: "SUCCESS" });
+    await tx.geoCheck.create({ data: geoCheckData(fence, { userId: user.id, sessionId: session.sessionId }) });
+    await logAuthAttempt(tx, { ...common, success: true, reason: "SUCCESS", geo: attemptGeo(fence) });
     return { kind: "ok" as const, session, newlyBound: bound.newlyBound, role: locked.role, locale: locked.locale };
   });
 
@@ -167,4 +182,23 @@ export async function listLoginUsers(options: { includeStaff?: boolean } = {}): 
   });
   const order: Record<Role, number> = { OWNER: 0, MANAGER: 1, STAFF: 2 };
   return users.sort((a, b) => order[a.role] - order[b.role] || a.name.localeCompare(b.name));
+}
+
+/**
+ * The login screen's location check, before any staff name is shown. The browser sends its reading;
+ * the server judges it as STAFF would be judged. Staff names come back ONLY when the answer is OK, so
+ * they never appear in the page HTML. Writes nothing (an unauthenticated write on every page load
+ * would let anyone fill the database). Never returns the distance, the radius or the store location.
+ */
+export async function locateForLoginGrid(rawInput: unknown): Promise<{
+  reason: "OK" | "OUTSIDE" | "DENIED" | "UNAVAILABLE";
+  detail: FenceDetail | null;
+  staff: LoginUser[];
+}> {
+  const fence = await checkFence(db, { role: "STAFF", rawInput });
+  if (!fence.allowed) {
+    return { reason: fence.reason === "OK" || fence.reason === "EXEMPT" ? "UNAVAILABLE" : fence.reason, detail: fence.detail, staff: [] };
+  }
+  const everyone = await listLoginUsers();
+  return { reason: "OK", detail: null, staff: everyone.filter((u) => u.role === "STAFF") };
 }
