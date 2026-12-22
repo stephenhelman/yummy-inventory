@@ -403,6 +403,21 @@ async function main() {
     assert(threw, "manager cannot reset another manager");
   });
 
+  check("saveUserLocale updates the user and rejects unsupported locales", async () => {
+    const { saveUserLocale } = await import("../src/lib/auth/locale");
+    const u = await newUser("STAFF");
+    eq(await saveUserLocale(db, u.id, "es"), "es", "returned locale");
+    eq((await db.user.findUniqueOrThrow({ where: { id: u.id } })).locale, "es", "saved locale");
+    let threw = false;
+    try {
+      await saveUserLocale(db, u.id, "fr");
+    } catch {
+      threw = true;
+    }
+    assert(threw, "unsupported locale rejected");
+    eq((await db.user.findUniqueOrThrow({ where: { id: u.id } })).locale, "es", "unchanged after rejection");
+  });
+
   // ---------- run ----------
   let failed = 0;
   try {
