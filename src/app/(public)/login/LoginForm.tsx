@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { Role } from "@/generated/prisma/client";
 import { pinLengthFor } from "@/lib/auth/pin-rules";
-import { setLocale } from "@/app/actions/locale";
+import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { initDevice, login } from "./actions";
 import type { LoginActionResult } from "./types";
 import styles from "./login.module.css";
@@ -33,7 +32,6 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
 export function LoginForm({ users, hasDevice, allowBrowserStaff }: Props) {
   const t = useTranslations("login");
-  const router = useRouter();
   const [installed, setInstalled] = useState(false);
   const [selected, setSelected] = useState<LoginUser | null>(null);
   const [pin, setPin] = useState("");
@@ -147,13 +145,6 @@ export function LoginForm({ users, hasDevice, allowBrowserStaff }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [selected, press, erase]);
 
-  const switchLanguage = (locale: "en" | "es") => {
-    startTransition(async () => {
-      await setLocale(locale);
-      router.refresh();
-    });
-  };
-
   const message = (() => {
     if (!error || error.ok) return null;
     switch (error.code) {
@@ -256,15 +247,7 @@ export function LoginForm({ users, hasDevice, allowBrowserStaff }: Props) {
           </button>
         )}
 
-        <footer className={styles.footer}>
-          <span>{t("language")}:</span>
-          <button type="button" className={styles.lang} onClick={() => switchLanguage("en")}>
-            English
-          </button>
-          <button type="button" className={styles.lang} onClick={() => switchLanguage("es")}>
-            Español
-          </button>
-        </footer>
+        <LanguageSwitch />
       </div>
     </main>
   );

@@ -226,22 +226,3 @@
   font-weight: 600;
   text-decoration: none;
 }
-
-.footer {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.lang {
-  min-height: 2.75rem;
-  padding: 0 var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}

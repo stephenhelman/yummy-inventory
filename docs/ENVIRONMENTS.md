@@ -64,18 +64,18 @@ Background and rules: `docs/SPRINT_PLAN.md` section 3.
 6. **Settings, Git**: Production Branch is `main`. Preview deployments stay on for all other branches.
 7. **Settings, Deployment Protection**: Vercel may put Preview deployments behind Vercel login by default. That is fine. Open the Preview URL while signed in to Vercel, or choose a different protection level.
 
-   Production stays public. The placeholder page shows only the app name, the environment label and "database: ok/error".
+   Production stays public. The `/status` page shows only the app name, the environment label and "database: ok/error".
 
 ## 5. Deploy and verify (Sprint 0, task 5 checks)
 
-Do this after task 5's page exists and is pushed.
+Do this once `/status` exists and is pushed (since Sprint 2 the home page `/` is sign-in protected; the check page is `/status`).
 
 1. Push a sprint branch (for example `sprint/0-foundation`). Vercel builds a **Preview**.
    - In the build log, the line `VERCEL_ENV='preview': skipping migrations` must appear.
-   - The page shows environment `preview` and `database: ok`. It is reading the **dev** branch.
+   - `/status` shows environment `preview` and `database: ok`. It is reading the **dev** branch.
 2. Merge to `main`. Vercel builds **Production**.
    - In the build log, `Production build: running prisma migrate deploy` must appear. It should report no pending migrations, because Sprint 0 has none.
-   - The page shows environment `production` and `database: ok`. It is reading the **prod** branch.
+   - `/status` shows environment `production` and `database: ok`. It is reading the **prod** branch.
 3. If either shows `database: error`:
    - Check that the variables are in the right scope. This is the most common cause.
    - Check that the pooled URL contains `-pooler` and the direct one does not.

@@ -1,18 +1,11 @@
 {
   "common": {
-    "appName": "Yummy Inventory"
+    "appName": "Yummy Inventory",
+    "language": "Language"
   },
   "home": {
     "comingSoon": "Coming soon",
-    "environmentLabel": "Environment",
-    "databaseLabel": "Database",
-    "databaseOk": "ok",
-    "databaseError": "error",
-    "env": {
-      "production": "production",
-      "preview": "preview",
-      "local": "local"
-    }
+    "signedInAs": "Signed in as {name}"
   },
   "login": {
     "title": "Sign in",
@@ -22,7 +15,6 @@
     "back": "Back",
     "delete": "Delete",
     "noUsers": "No accounts yet. Ask the owner to set them up.",
-    "language": "Language",
     "devBanner": "Dev mode: staff can sign in from a browser.",
     "pinProgress": "{entered} of {total} digits entered",
     "role": {
@@ -43,5 +35,42 @@
       "body": "Staff use the Yummy Inventory app on the Home Screen. Install it, then open it from your Home Screen.",
       "link": "Show me how"
     }
+  },
+  "status": {
+    "environment": "Environment",
+    "database": "Database",
+    "ok": "ok",
+    "error": "error",
+    "env": {
+      "production": "production",
+      "preview": "preview",
+      "local": "local"
+    }
+  },
+  "install": {
+    "title": "Install the app",
+    "subtitle": "Staff use the Yummy Inventory app from the Home Screen.",
+    "choosePhone": "Choose your phone",
+    "ios": {
+      "tab": "iPhone / iPad",
+      "step1": "Open this page in Safari.",
+      "step2": "Tap the Share button (the square with an arrow pointing up).",
+      "step3": "Scroll down and tap “Add to Home Screen”.",
+      "step4": "Leave “Open as Web App” turned on, then tap Add.",
+      "step5": "Close the browser. Open Yummy Inventory from your Home Screen and sign in there."
+    },
+    "android": {
+      "tab": "Android",
+      "step1": "Open this page in Chrome.",
+      "step2": "Tap the ⋮ menu at the top right.",
+      "step3": "Tap “Install app” (or “Add to Home screen”).",
+      "step4": "Tap Install.",
+      "step5": "Open Yummy Inventory from your home screen and sign in there."
+    },
+    "installNow": "Install now",
+    "alreadyInstalled": "You are already using the installed app.",
+    "goToLogin": "Go to sign in",
+    "signInNote": "Do not sign in from the browser. Staff sign in only from the installed app.",
+    "newPhoneNote": "New phone, or deleted the app? Install it again, then ask a manager to reset your phone."
   }
 }

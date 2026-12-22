@@ -1,0 +1,28 @@
+.page {
+  display: grid;
+  place-items: start center;
+  min-height: 100dvh;
+  padding: var(--space-4) var(--space-3);
+}
+
+.card {
+  width: 100%;
+  max-width: 28rem;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.header {
+  text-align: center;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.title {
+  font-size: 1.75rem;
+  color: var(--accent);
+}
+
+.subtitle {
+  color: var(--muted);
+}

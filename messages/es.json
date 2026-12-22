@@ -1,18 +1,11 @@
 {
   "common": {
-    "appName": "Inventario Yummy"
+    "appName": "Inventario Yummy",
+    "language": "Idioma"
   },
   "home": {
     "comingSoon": "Próximamente",
-    "environmentLabel": "Entorno",
-    "databaseLabel": "Base de datos",
-    "databaseOk": "ok",
-    "databaseError": "error",
-    "env": {
-      "production": "producción",
-      "preview": "vista previa",
-      "local": "local"
-    }
+    "signedInAs": "Sesión iniciada como {name}"
   },
   "login": {
     "title": "Iniciar sesión",
@@ -22,7 +15,6 @@
     "back": "Atrás",
     "delete": "Borrar",
     "noUsers": "Aún no hay cuentas. Pide al dueño que las cree.",
-    "language": "Idioma",
     "devBanner": "Modo de desarrollo: el personal puede entrar desde un navegador.",
     "pinProgress": "{entered} de {total} dígitos",
     "role": {
@@ -43,5 +35,42 @@
       "body": "El personal usa la app de Yummy Inventory en la pantalla de inicio. Instálala y ábrela desde ahí.",
       "link": "Muéstrame cómo"
     }
+  },
+  "status": {
+    "environment": "Entorno",
+    "database": "Base de datos",
+    "ok": "ok",
+    "error": "error",
+    "env": {
+      "production": "producción",
+      "preview": "vista previa",
+      "local": "local"
+    }
+  },
+  "install": {
+    "title": "Instala la app",
+    "subtitle": "El personal usa la app de Yummy Inventory desde la pantalla de inicio.",
+    "choosePhone": "Elige tu teléfono",
+    "ios": {
+      "tab": "iPhone / iPad",
+      "step1": "Abre esta página en Safari.",
+      "step2": "Toca el botón Compartir (el cuadrado con una flecha hacia arriba).",
+      "step3": "Desplázate hacia abajo y toca “Agregar a pantalla de inicio”.",
+      "step4": "Deja activada la opción “Abrir como app web” y toca Agregar.",
+      "step5": "Cierra el navegador. Abre Yummy Inventory desde tu pantalla de inicio y entra ahí."
+    },
+    "android": {
+      "tab": "Android",
+      "step1": "Abre esta página en Chrome.",
+      "step2": "Toca el menú ⋮ en la esquina superior derecha.",
+      "step3": "Toca “Instalar app” (o “Agregar a pantalla principal”).",
+      "step4": "Toca Instalar.",
+      "step5": "Abre Yummy Inventory desde tu pantalla principal y entra ahí."
+    },
+    "installNow": "Instalar ahora",
+    "alreadyInstalled": "Ya estás usando la app instalada.",
+    "goToLogin": "Ir a iniciar sesión",
+    "signInNote": "No entres desde el navegador. El personal entra solo desde la app instalada.",
+    "newPhoneNote": "¿Teléfono nuevo o borraste la app? Instálala otra vez y pide a un gerente que restablezca tu teléfono."
   }
 }

@@ -12,14 +12,10 @@
   color: var(--accent);
 }
 
-.subtitle {
-  color: var(--muted);
-}
-
 .status {
   display: grid;
   gap: var(--space-1);
-  margin: var(--space-4) 0 0;
+  margin: var(--space-3) 0 0;
   font-size: 0.875rem;
   color: var(--muted);
 }
