@@ -185,18 +185,20 @@ All business tables carry `storeId`.
 - **enum Role**: STAFF, MANAGER, OWNER.
 - **User**: id, storeId, name, role, pinHash, pinAttempts, pinLockedUntil, locale (default `en`), active, deactivatedAt, createdAt, updatedAt.
 - **Device**: id, userId, deviceIdHash, label (user agent hint), boundAt, lastSeenAt, revokedAt.
-- **Session**: id, userId, deviceId, tokenHash (sha256, unique), createdAt, lastSeenAt, expiresAt, revokedAt.
-- **AuthAttempt**: id, userId?, deviceIdHash?, success, reason, geoLat?, geoLng?, geoAccuracy?, insideFence?, createdAt.
+- **Session**: id, userId, deviceId, tokenHash (sha256, unique), createdAt, lastSeenAt, expiresAt (the **absolute** expiry: 4:00 AM store time for STAFF, createdAt + 12h for MANAGER/OWNER; the 30-minute idle rule is computed from lastSeenAt), revokedAt.
+- **AuthAttempt**: id, storeId, userId?, deviceIdHash?, success, reason, geoLat?, geoLng?, geoAccuracy?, insideFence?, createdAt.
 - **GeoCheck**: id, userId, sessionId, lat?, lng?, accuracy?, insideFence, reason (OK / OUTSIDE / DENIED / UNAVAILABLE / EXEMPT), createdAt.
-- **Location**: id, storeId, name, nameEs?, slug (unique per store), sortOrder.
+- **Location**: id, storeId, name, nameEs?, slug (unique per store), sortOrder, active (default true).
 - **Supplier**: id, storeId, name, kind (IN_STORE / ONLINE / DELIVERY), notes, active.
 - **enum Cadence**: WEEKLY, BIWEEKLY, MONTHLY. **enum OrderType**: AUTO, AS_NEEDED, TRACK_ONLY.
-- **Product**: id, storeId, name, nameEs?, locationId, sortOrder, orderUnit?, countUnit?, packSize?, par?, cadence, orderType, lastOrderedAt?, cloverItemId?, notes?, needsReview, reviewReasons[], active, createdAt, updatedAt.
+- **Product**: id, storeId, name, nameEs?, locationId, sortOrder, orderUnit?, countUnit?, packSize? (Decimal 10,3), par? (Decimal 10,3), cadence, orderType, lastOrderedAt?, cloverItemId?, notes?, needsReview, reviewReasons[], active, createdAt, updatedAt.
 - **ProductSupplier**: productId, supplierId, isPrimary (composite key).
-- **CountEntry** (append-only): id, clientId (unique), storeId, productId, userId, sessionId, geoCheckId?, quantity (count units), notCounted, supersedesId?, countedAt, receivedAt.
-- **AuditLog** (append-only): id, storeId, userId?, action, entityType, entityId, before?, after?, createdAt.
+- **CountEntry** (append-only): id, clientId (unique), storeId, productId, userId, sessionId, geoCheckId?, quantity? (Decimal 10,3, count units; null when notCounted), notCounted, supersedesId? (unique, so corrections form one linear chain), countedAt, receivedAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
+- **AuditLog** (append-only): id, storeId, userId?, action, entityType, entityId, before?, after?, createdAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
 - **ReportSettings**: storeId (unique), sendDay (0 = Sunday), sendHour, sendMinute, recipients[], active.
 - **SentReport**: id, storeId, periodStart, periodEnd, payload (JSON), status (BUILT / SENT / FAILED), triggeredBy (SCHEDULE / MANUAL), triggeredByUserId?, builtAt, sentAt?.
+
+Conventions (as built in Sprint 1): string cuid ids; every foreign key is `onDelete: Restrict` except `ProductSupplier` (Cascade); nothing is hard-deleted in the app. App-level rules the database does not enforce: exactly one primary supplier per product; `notCounted` implies `quantity` is null; `needsReview` implies `orderType` TRACK_ONLY. The init migration also adds triggers that make `CountEntry` and `AuditLog` append-only.
 
 ---
 
@@ -331,8 +333,8 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 
 | Sprint             | Status      | Notes |
 | ------------------ | ----------- | ----- |
-| 0 Foundation       | Code complete, awaiting deploy check | Tasks 0-5 done locally. Open: Preview and Production deploys must both show "database: ok" (see docs/ENVIRONMENTS.md section 5), then mark Done. Deferred: nothing. |
-| 1 Schema and seed  | Not started |       |
+| 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
+| 1 Schema and seed  | In progress | Task 1 (schema + init migration) done. |
 | 2 Auth core        | Not started |       |
 | 3 Geofence         | Not started |       |
 | 4 Admin            | Not started |       |

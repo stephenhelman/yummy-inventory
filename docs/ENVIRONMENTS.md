@@ -86,5 +86,6 @@ Do this after task 5's page exists and is pushed.
 - `prisma migrate dev`, `migrate reset` and `db push` only ever run against dev (locally). If unsure which database a command targets, stop and check `.env`.
 - Preview builds never migrate. Apply a branch's migration to dev with `migrate dev` locally **before** pushing the branch, so Preview matches its code.
 - Production builds migrate before the new code goes live, so each migration must be backward compatible with the code currently in production. Add first, remove in a later release.
+- `CountEntry` and `AuditLog` are append-only at the database level: triggers reject UPDATE, DELETE and TRUNCATE. To clear counts or audit rows on **dev**, run `prisma migrate reset` (it drops and recreates all tables, so it also removes the seed and users; re-run `db:seed` afterwards). Deleting them row by row or with SQL will fail by design. Never do this on prod.
 - Re-branching dev from prod is your call, not Claude Code's. After launch it copies real data (including PIN hashes) into dev. That is accepted.
 - The prod seed (Sprint 10) is run by you, once, with the prod `DIRECT_URL` set inline in that one shell command and never saved to a file.

@@ -1,5 +1,14 @@
-// Sprint 0: generator + datasource only. Models arrive in Sprint 1.
+// Yummy Inventory schema (docs/SPRINT_PLAN.md section 5).
 // Connection URLs are configured in prisma.config.ts (Prisma 7), not here.
+//
+// Conventions:
+// - String cuid ids.
+// - Every foreign key is onDelete: Restrict, except ProductSupplier (Cascade).
+//   Nothing is hard-deleted in the app; things are deactivated.
+// - CountEntry and AuditLog are append-only. The init migration adds database
+//   triggers that reject UPDATE and DELETE on them (Prisma does not model triggers).
+// - App-level rules (not expressible here): exactly one primary supplier per product;
+//   notCounted => quantity is null; needsReview => orderType TRACK_ONLY.
 
 generator client {
   provider = "prisma-client"
@@ -8,4 +17,323 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Role {
+  STAFF
+  MANAGER
+  OWNER
+}
+
+enum SupplierKind {
+  IN_STORE
+  ONLINE
+  DELIVERY
+}
+
+enum Cadence {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum OrderType {
+  AUTO
+  AS_NEEDED
+  TRACK_ONLY
+}
+
+enum GeoReason {
+  OK
+  OUTSIDE
+  DENIED
+  UNAVAILABLE
+  EXEMPT
+}
+
+enum ReportStatus {
+  BUILT
+  SENT
+  FAILED
+}
+
+enum ReportTrigger {
+  SCHEDULE
+  MANUAL
+}
+
+model Store {
+  id              String   @id @default(cuid())
+  name            String
+  timezone        String   @default("America/Denver")
+  geoLat          Float?
+  geoLng          Float?
+  geoRadiusMeters Int      @default(150)
+  showParToStaff  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  users          User[]
+  locations      Location[]
+  suppliers      Supplier[]
+  products       Product[]
+  countEntries   CountEntry[]
+  auditLogs      AuditLog[]
+  authAttempts   AuthAttempt[]
+  reportSettings ReportSettings?
+  sentReports    SentReport[]
+}
+
+model User {
+  id             String    @id @default(cuid())
+  storeId        String
+  name           String
+  role           Role
+  pinHash        String
+  pinAttempts    Int       @default(0)
+  pinLockedUntil DateTime?
+  locale         String    @default("en")
+  active         Boolean   @default(true)
+  deactivatedAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  store        Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  devices      Device[]
+  sessions     Session[]
+  authAttempts AuthAttempt[]
+  geoChecks    GeoCheck[]
+  countEntries CountEntry[]
+  auditLogs    AuditLog[]
+  sentReports  SentReport[]
+
+  @@index([storeId, active])
+}
+
+model Device {
+  id           String    @id @default(cuid())
+  userId       String
+  deviceIdHash String
+  label        String?
+  boundAt      DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  revokedAt    DateTime?
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sessions Session[]
+
+  @@unique([userId, deviceIdHash])
+  @@index([deviceIdHash])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  deviceId   String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  // Absolute expiry (4:00 AM store time for STAFF; createdAt + 12h for MANAGER/OWNER).
+  // The 30-minute idle rule is computed from lastSeenAt.
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  device       Device       @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  geoChecks    GeoCheck[]
+  countEntries CountEntry[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthAttempt {
+  id           String   @id @default(cuid())
+  storeId      String
+  userId       String?
+  deviceIdHash String?
+  success      Boolean
+  reason       String // code string (WRONG_PIN, LOCKED, ...), not an enum: Sprints 2-3 add reasons
+  geoLat       Float?
+  geoLng       Float?
+  geoAccuracy  Float?
+  insideFence  Boolean?
+  createdAt    DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  user  User? @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([storeId, createdAt])
+}
+
+model GeoCheck {
+  id          String    @id @default(cuid())
+  userId      String
+  sessionId   String
+  lat         Float?
+  lng         Float?
+  accuracy    Float?
+  insideFence Boolean
+  reason      GeoReason
+  createdAt   DateTime  @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  session      Session      @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  countEntries CountEntry[]
+
+  @@index([sessionId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Location {
+  id        String  @id @default(cuid())
+  storeId   String
+  name      String
+  nameEs    String?
+  slug      String
+  sortOrder Int
+  active    Boolean @default(true)
+
+  store    Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@unique([storeId, slug])
+  @@index([storeId, sortOrder])
+}
+
+model Supplier {
+  id      String       @id @default(cuid())
+  storeId String
+  name    String
+  kind    SupplierKind
+  notes   String?
+  active  Boolean      @default(true)
+
+  store    Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  products ProductSupplier[]
+
+  @@unique([storeId, name])
+}
+
+model Product {
+  id            String    @id @default(cuid())
+  storeId       String
+  name          String
+  nameEs        String?
+  locationId    String
+  sortOrder     Int
+  orderUnit     String?
+  countUnit     String?
+  packSize      Decimal?  @db.Decimal(10, 3)
+  par           Decimal?  @db.Decimal(10, 3)
+  cadence       Cadence   @default(WEEKLY)
+  orderType     OrderType @default(TRACK_ONLY)
+  lastOrderedAt DateTime?
+  cloverItemId  String?
+  notes         String?
+  needsReview   Boolean   @default(false)
+  reviewReasons String[]  @default([])
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  store        Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  location     Location          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  suppliers    ProductSupplier[]
+  countEntries CountEntry[]
+
+  @@index([locationId, sortOrder])
+  @@index([storeId, active])
+  @@index([storeId, needsReview])
+}
+
+model ProductSupplier {
+  productId  String
+  supplierId String
+  isPrimary  Boolean @default(false)
+
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@id([productId, supplierId])
+  @@index([supplierId])
+}
+
+// Append-only (DB triggers reject UPDATE/DELETE). A correction is a new row whose
+// supersedesId points at the entry it replaces; @unique keeps the chain linear.
+model CountEntry {
+  id           String   @id @default(cuid())
+  clientId     String   @unique
+  storeId      String
+  productId    String
+  userId       String
+  sessionId    String
+  geoCheckId   String?
+  quantity     Decimal? @db.Decimal(10, 3) // count units; null when notCounted
+  notCounted   Boolean  @default(false)
+  supersedesId String?  @unique
+  countedAt    DateTime
+  receivedAt   DateTime @default(now())
+
+  store        Store       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  product      Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  session      Session     @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  geoCheck     GeoCheck?   @relation(fields: [geoCheckId], references: [id], onDelete: Restrict)
+  supersedes   CountEntry? @relation("Supersedes", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy CountEntry? @relation("Supersedes")
+
+  @@index([productId, countedAt])
+  @@index([storeId, countedAt])
+  @@index([userId, countedAt])
+  @@index([sessionId])
+}
+
+// Append-only (DB triggers reject UPDATE/DELETE).
+model AuditLog {
+  id         String   @id @default(cuid())
+  storeId    String
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  user  User? @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model ReportSettings {
+  id         String   @id @default(cuid())
+  storeId    String   @unique
+  sendDay    Int      @default(0) // 0 = Sunday
+  sendHour   Int      @default(20)
+  sendMinute Int      @default(0)
+  recipients String[] @default([])
+  active     Boolean  @default(false)
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+}
+
+model SentReport {
+  id                String        @id @default(cuid())
+  storeId           String
+  periodStart       DateTime
+  periodEnd         DateTime
+  payload           Json
+  status            ReportStatus
+  triggeredBy       ReportTrigger
+  triggeredByUserId String?
+  builtAt           DateTime      @default(now())
+  sentAt            DateTime?
+
+  store         Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  triggeredUser User? @relation(fields: [triggeredByUserId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, periodStart])
 }
