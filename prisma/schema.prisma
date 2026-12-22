@@ -84,18 +84,20 @@ model Store {
 }
 
 model User {
-  id             String    @id @default(cuid())
-  storeId        String
-  name           String
-  role           Role
-  pinHash        String
-  pinAttempts    Int       @default(0)
-  pinLockedUntil DateTime?
-  locale         String    @default("en")
-  active         Boolean   @default(true)
-  deactivatedAt  DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  storeId         String
+  name            String
+  role            Role
+  pinHash         String
+  pinAttempts     Int       @default(0)
+  pinLockedUntil  DateTime?
+  // Time of the last wrong PIN. A wrong PIN counts as attempt 1 when this is null or over 24h old.
+  pinLastFailedAt DateTime?
+  locale          String    @default("en")
+  active          Boolean   @default(true)
+  deactivatedAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   store        Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
   devices      Device[]

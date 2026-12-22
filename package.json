@@ -18,7 +18,8 @@
     "vercel-build": "sh scripts/vercel-build.sh",
     "postinstall": "prisma generate",
     "db:seed": "tsx scripts/seed.ts",
-    "db:seed:dry": "tsx scripts/seed.ts --dry-run"
+    "db:seed:dry": "tsx scripts/seed.ts --dry-run",
+    "check:auth": "tsx scripts/check-auth.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
