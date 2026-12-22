@@ -1,0 +1,352 @@
+# Yummy Inventory — Sprint Plan
+
+Status: planning approved, no code written yet.
+Owner: Stephen Helman (OP Web Studio). Client: Gabe, La Michoacana Yummy (El Paso, TX).
+This file is the source of truth for scope, decisions and order of work. Claude Code reads it at the start of every sprint and does not deviate from it without Stephen's explicit approval. When a decision changes, this file is updated first.
+
+---
+
+## 1. What we are building
+
+A standalone, mobile-first inventory app that replaces Gabe's Apple Numbers spreadsheet.
+
+- Staff log in on their own phone (tap name, enter PIN) while physically at the shop, and enter on-hand counts. Counts work with no internet and sync automatically when the connection returns.
+- Managers and the Owner manage products, suppliers, locations, target amounts (par), units, users and settings, from anywhere.
+- Every Sunday night (configurable), an email lists what to buy, grouped by supplier, calculated from par minus the latest count, converted into the units each supplier sells.
+- Every count and every admin change is permanently logged by person, time and GPS reading, and is downloadable as CSV.
+
+### Non-goals (this project)
+
+- No connection to Yummy Finances, Plaid, bank data or Gabe's other businesses. Fully separate repo, database, hosting project and env vars.
+- No Clover integration (Product.cloverItemId is reserved for later).
+- No automatic ordering or payments. No prices or costs.
+- No time clock. The auth, device and geofence layers are built so a time clock can be added later as a separate project, but nothing time-clock specific is built now.
+- One store. `storeId` exists on business tables so a second location does not require a rewrite, but there is no multi-store UI.
+
+---
+
+## 2. Dev flow (non-negotiable)
+
+1. **Audit first.** Each sprint starts with a read-only pass: Claude Code reads this file and the relevant code, summarizes the current state and its plan for the sprint, lists any conflicts with this document, and stops. Coding starts only after Stephen says go.
+2. **One sprint at a time, one task at a time** within it. No work from a later sprint.
+3. **Claude Code never commits.** It ends each task with the commit message(s); Stephen runs them.
+4. **Verification per task:** `tsc --noEmit`, `next build`, `npm run check:i18n`, and only the checks for the feature being built. No full test-suite runs unless a sprint says so.
+5. **Ask before adding dependencies** not named in this file.
+6. **Never propose an approach this file marks as rejected** (section 4).
+7. Each sprint ends with: a summary, anything deferred, and an update to the "Sprint status" table (section 9) in this file.
+
+### Branches
+
+- `main` is the deployable trunk and the **migration trunk**.
+- Work happens on `sprint/<n>-<slug>` branches, merged to `main` by Stephen.
+- Every Prisma migration is authored once, on the sprint branch, against the DEV database, and reaches prod only through `migrate deploy` after merge. Never hand-edit a committed migration. New migrations always sort last.
+
+---
+
+## 3. Environments and databases
+
+Two Neon databases from day one, in one Neon project:
+
+|             | Prod                             | Dev                        |
+| ----------- | -------------------------------- | -------------------------- |
+| Neon branch | `main` (primary)                 | `dev` (child of main)      |
+| Used by     | Vercel Production                | Local dev + Vercel Preview |
+| Migrations  | `prisma migrate deploy` only     | `prisma migrate dev`       |
+| Seeded with | Real CSV import, once, at launch | Same import, re-runnable   |
+
+Rules:
+
+- The prod connection string **never** goes in any local `.env` file. It exists only in Vercel's Production environment variables. Local `.env` points at dev. This is the main safeguard.
+- Env vars: `DATABASE_URL` (pooled) and `DIRECT_URL` (unpooled, used by Prisma for migrations).
+- `prisma migrate dev`, `prisma migrate reset` and `prisma db push` are only ever run against dev. If Claude Code is unsure which database a command targets, it stops and asks.
+- Prod migrations: the Vercel build command runs `prisma migrate deploy` only when `VERCEL_ENV=production`, then `next build`. Preview builds do not migrate.
+- Dev can be reset or re-branched from prod when needed. That is Stephen's call, not Claude Code's. After launch, re-branching copies real data (including PIN hashes) into dev; that is accepted.
+- **Prod guard:** `scripts/check-env.ts` fails if `DATABASE_URL` or `DIRECT_URL` points at the prod Neon endpoint (the endpoint ID is committed in `scripts/prod-endpoint.txt`; it holds no password and is not a secret). It runs before `dev`, `db:migrate:dev` and `db:seed`. The only bypass is the Sprint 10 prod seed (below).
+- **Preview builds** use the dev database and never migrate it. Rule: a sprint branch's migration is applied to dev with `migrate dev` locally before that branch is pushed, so Preview always matches its code.
+- **Production builds** run `migrate deploy` before the new code goes live, so every migration must be backward compatible with the code currently in production (add first, remove in a later release).
+- **Prod seed (Sprint 10 only):** Stephen, not Claude Code, runs `npm run db:seed -- --prod-confirm` once, with the prod `DIRECT_URL` set inline in that one shell command and never saved to a file. The guard allows prod only with that flag.
+- **Git:** the project is its own repository (`git init` inside the project folder), pushed to a private GitHub repo `yummy-inventory`. It is never part of any parent repository.
+
+Other env vars (added in the sprint that needs them): `SESSION_SECRET`, `REPORT_ENDPOINT_SECRET`, `SEED_OWNER_PIN`.
+
+---
+
+## 4. Locked decisions
+
+### Stack
+
+Next.js (App Router, TypeScript 5.9.x, `src/`), Prisma 7.10.1 + `@prisma/adapter-neon` + `@neondatabase/serverless` on Neon Postgres (connection config in `prisma.config.ts`, no `url`/`directUrl` in the schema), next-intl (en/es), plain CSS modules (no Tailwind), date-fns + date-fns-tz, bcryptjs, Vercel hosting. Node 22, npm. Dev tooling: `tsx`, `dotenv`. No release candidates of anything. PWA with a service worker for offline (Sprint 6; Serwist vs hand-written decided in that sprint's audit). Email via Google Apps Script (Sprint 8). No Resend, no Upstash, no NextAuth, no ESLint for now.
+
+### Time
+
+All business times are in `America/Denver` (El Paso is Mountain time). Stored as UTC, displayed and filtered in the store's time zone. Week boundaries, report periods and export ranges use the store time zone.
+
+### Language
+
+Whole app is translated (staff and admin screens). Each user has a `locale`; it is applied at login and can be switched from the menu. `npm run check:i18n` fails if `en.json` and `es.json` keys differ.
+
+### Roles (fixed, no permission editor)
+
+| Role    | Can                                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| STAFF   | Count items. See and correct their own counts from the last 3 days.                                                                                                                                           |
+| MANAGER | Everything STAFF can, plus products, suppliers, locations, units, par, review queue; create/deactivate STAFF, reset their PINs, unlock them, reset their device; view and export logs; send the report early. |
+| OWNER   | Everything, plus manage MANAGERs, store settings (geofence, report schedule and recipients, showParToStaff), and QR code sheets.                                                                              |
+
+Deny by default. Every page, server action and route handler goes through one guard: `requireUser(minRole)`. Role and active status are re-read from the database on every request, never trusted from a cookie.
+
+### Login
+
+- Name grid, then PIN keypad (pattern from the Comfy Clean time clock, rewritten, not copied).
+- PIN length: STAFF 4 digits; MANAGER and OWNER 6 digits.
+- PINs hashed with bcryptjs. A PIN is only ever checked against the user whose name was tapped, so PINs do not need to be unique.
+- Lockout: 5 wrong PINs lock that user for 15 minutes. The attempt counter is a single atomic update. A Manager or Owner can unlock early. Every attempt (success or failure) is written to `AuthAttempt`.
+- The PIN is verified **before** any device or session check, and a device-check rejection does **not** count as a failed attempt. The "user not found" path takes the same time as a wrong PIN.
+
+### Sessions and devices
+
+- **STAFF: one device only.** The first successful login binds that user to a device ID (random ID stored on the phone). A login from a different device is refused with "This account is set up on another phone. Ask a manager." A Manager or Owner can reset the device binding.
+- **STAFF session lifetime:** expires at 4:00 AM store time the next day (one business day at most). No "remember me".
+- **MANAGER/OWNER:** may have up to 3 bound devices (phone, office computer, home), session idle timeout 30 minutes, absolute 12 hours.
+- Session tokens are 32 random bytes, stored as SHA-256 hashes (not bcrypt). Cookie is httpOnly, secure, `sameSite=lax`, host-only (no hard-coded domain).
+- There is a visible Log out button. Logging out with unsynced offline counts is blocked until they sync, with a clear message.
+- **STAFF must use the installed Home Screen app.** On iOS the Safari tab and the Home Screen app have separate storage and cookies, so the same phone would look like two devices, and Safari deletes storage after 7 days without use unless the app is installed. Staff login only works in installed mode (`display-mode: standalone` / `navigator.standalone`). In a browser tab, staff see step-by-step "Add to Home Screen" instructions (iPhone and Android, en/es) instead of the PIN pad. The device ID is created inside the installed app. MANAGER and OWNER may use a normal browser.
+- QR codes open the browser, not the installed app (an iOS limitation). They are used for first-time setup and install instructions. Inside the installed app, staff pick a location from a list.
+- **Session cookie and offline grace:** the session cookie's max age is the session expiry plus 48 hours. The server enforces the real expiry everywhere except `POST /api/counts/sync`, which accepts entries from an expired (not revoked) session when `countedAt` is before that session's `expiresAt`, within 48 hours. The session token itself is the proof. Expired sessions are kept (not deleted) for this window.
+- Designed to be reused later by a time clock: devices and sessions are not inventory-specific.
+
+### Geofence (replaces "stations")
+
+- The store has a default location: `geoLat`, `geoLng`, `geoRadiusMeters` (default 150), set by the Owner on a map/"use my current location" screen.
+- The browser's location is captured at **login** and at **the start of each count session**, together with its accuracy.
+- **STAFF:** may only log in and start counting when the reading is inside the fence. The check is `distance - accuracy <= radius`, so a poor indoor reading near the shop still passes. If location permission is denied or unavailable, staff see instructions to enable it and cannot count. (See open question Q1.)
+- **MANAGER/OWNER:** not fenced. They can use every screen from anywhere. Their location is still recorded when the browser provides it.
+- Each count entry stores the last verified fence check (lat, lng, accuracy, time, inside/outside). The log and the CSV export show it.
+- Spoofing GPS is possible. That is accepted. The goal is to stop casual "counting from the couch", and the log makes anything else visible.
+- The login screen asks for location **before** showing the staff name grid. Off-site, only Manager and Owner names are shown.
+
+### QR codes
+
+QR codes are plain deep links for convenience only. They carry no secret. `/count?loc=<locationSlug>` opens the count screen for that location after login. The Owner can print a QR sheet (one per location) from the admin screen. Security comes from name + PIN + device + geofence, not the QR code.
+
+### Measuring and ordering
+
+Each product has: `orderUnit` (how it's bought), `countUnit` (how staff count it), `packSize` (count units per order unit), `par` (target, in count units), `cadence` (WEEKLY / BIWEEKLY / MONTHLY), `orderType` (AUTO / AS_NEEDED / TRACK_ONLY), a primary supplier and optional alternates, and `sortOrder` within its location.
+
+Order quantity = `ceil(max(par - onHand, 0) / packSize)` in order units.
+
+- A product is only included in a report when its cadence is due (based on `lastOrderedAt`) and it is AUTO.
+- AS_NEEDED products appear in a separate "Check these" section with their latest count.
+- TRACK_ONLY products are counted and logged but never ordered.
+- Products with `needsReview = true` are forced to TRACK_ONLY until a Manager clears them.
+- "On hand" for a report = the latest non-superseded count per product within the report period, by `countedAt`. A product with no count in the period goes in "Not counted", never treated as zero.
+- Staff may enter full order units plus loose count units (for example, 2 cases + 5 tubs) when a product has `packSize`. Stored as one quantity in count units.
+- `showParToStaff` (store setting, default **false**): staff do not see par on the count screen unless the Owner turns it on.
+
+### Records
+
+- `CountEntry` is append-only. No update or delete code paths exist. A correction is a new row with `supersedesId`.
+- Each entry has `clientId` (UUID made on the phone, unique), `countedAt` (phone time when counted), `receivedAt` (server time when synced) and the geofence snapshot.
+- Every admin change writes an `AuditLog` row with before/after JSON, user and time.
+- CSV exports filter by store time zone and include user, role, location reading and fence result.
+
+### Offline counts
+
+- The app is a PWA. A service worker caches the app shell, the count screen and the current product list, so the count screen opens and works with no signal, including after a reload inside the walk-in freezer.
+- Every count is written to the phone **first** (IndexedDB via `idb-keyval`; localStorage is the fallback if IndexedDB is unavailable), then sent to the server. The local copy is deleted only after the server confirms it.
+- Sync runs when the app loads, when the browser reports `online`, when the app comes back to the foreground, and every 30 seconds while anything is pending. iOS does not support Background Sync, so counts left on a closed app sync the next time it is opened.
+- The server accepts each `clientId` once (idempotent), so retries never duplicate.
+- A badge always shows the number of unsent counts ("3 waiting to send"), and turns into a confirmation when sent.
+- **Expired session grace:** handled as described under "Sessions and devices" (session token is the proof, 48-hour window, user must still be active). After 48 hours, the app shows the stuck counts and asks a Manager to log in on that phone to release them.
+- Logout and device reset clear the service worker's cached product data and the local queue (after sync).
+- Cached app shells must not carry another user's locale; locale is applied client-side from the logged-in user (Sprint 6 audit confirms the approach).
+- The geofence check happens at login and at the start of the count session (at the door, online). Entries made offline inside the freezer carry that check.
+
+### Email
+
+Google Apps Script in a Google Sheet owned by the business account. An hourly time-driven trigger calls `GET /api/report/due` with `REPORT_ENDPOINT_SECRET`. The app decides whether a report is due (store time zone, `ReportSettings`), builds it, stores it as a `SentReport` and returns the email content. The script sends it with MailApp and posts back the result. Owners and Managers have a "Send now" and a "Preview" button. After transferring the Sheet to the business account, the new owner runs `setup()` once to recreate the trigger under their account.
+
+### Rejected (do not propose again)
+
+- Building inside Yummy Finances or sharing its database.
+- MongoDB.
+- Station tokens as an auth mechanism (replaced by the geofence).
+- Multiple concurrent devices for STAFF.
+- Resend, Upstash, NextAuth.
+- Overwriting or deleting count entries.
+
+---
+
+## 5. Data model (target end state)
+
+All business tables carry `storeId`.
+
+- **Store**: id, name, timezone (default `America/Denver`), geoLat, geoLng, geoRadiusMeters (default 150), showParToStaff (default false), createdAt.
+- **enum Role**: STAFF, MANAGER, OWNER.
+- **User**: id, storeId, name, role, pinHash, pinAttempts, pinLockedUntil, locale (default `en`), active, deactivatedAt, createdAt, updatedAt.
+- **Device**: id, userId, deviceIdHash, label (user agent hint), boundAt, lastSeenAt, revokedAt.
+- **Session**: id, userId, deviceId, tokenHash (sha256, unique), createdAt, lastSeenAt, expiresAt, revokedAt.
+- **AuthAttempt**: id, userId?, deviceIdHash?, success, reason, geoLat?, geoLng?, geoAccuracy?, insideFence?, createdAt.
+- **GeoCheck**: id, userId, sessionId, lat?, lng?, accuracy?, insideFence, reason (OK / OUTSIDE / DENIED / UNAVAILABLE / EXEMPT), createdAt.
+- **Location**: id, storeId, name, nameEs?, slug (unique per store), sortOrder.
+- **Supplier**: id, storeId, name, kind (IN_STORE / ONLINE / DELIVERY), notes, active.
+- **enum Cadence**: WEEKLY, BIWEEKLY, MONTHLY. **enum OrderType**: AUTO, AS_NEEDED, TRACK_ONLY.
+- **Product**: id, storeId, name, nameEs?, locationId, sortOrder, orderUnit?, countUnit?, packSize?, par?, cadence, orderType, lastOrderedAt?, cloverItemId?, notes?, needsReview, reviewReasons[], active, createdAt, updatedAt.
+- **ProductSupplier**: productId, supplierId, isPrimary (composite key).
+- **CountEntry** (append-only): id, clientId (unique), storeId, productId, userId, sessionId, geoCheckId?, quantity (count units), notCounted, supersedesId?, countedAt, receivedAt.
+- **AuditLog** (append-only): id, storeId, userId?, action, entityType, entityId, before?, after?, createdAt.
+- **ReportSettings**: storeId (unique), sendDay (0 = Sunday), sendHour, sendMinute, recipients[], active.
+- **SentReport**: id, storeId, periodStart, periodEnd, payload (JSON), status (BUILT / SENT / FAILED), triggeredBy (SCHEDULE / MANUAL), triggeredByUserId?, builtAt, sentAt?.
+
+---
+
+## 6. Seed / CSV import rules
+
+Source: `data/seed/inventory.csv` (Gabe's export; first row is a title, second is the header: name, place, should-have, store-has).
+
+- A row with only a name, or a name ending in ":", is a location header. Clean the name. Products before the first header go in "Freezer". Skip blank rows. File order becomes `sortOrder` for locations and products.
+- Supplier normalization is a constant in the seed (Stephen edits it): SAMS / Sams / SAMS\* → Sam's Club; WALMART / Walmart / WAL → Walmart; REST DEP / RD → Restaurant Depot; ECONOMY → Economy; SEGOVIA → Segovia; EL LOCO → El Loco; ELOSAN → Elosan; JUAREZ → Juarez; GOLOSO → Goloso; Cortez → Cortez; Farmers → Farmers; Ramirez Farm → Ramirez Farm; EL SUPER → El Super; ONLINE / Online / ONLINE-WEB → Online. Split "place" on "/"; first is primary. An unknown token creates the supplier and flags the product.
+- "<number> <unit>" → par + orderUnit. "/mth" or "/month" → MONTHLY; "/biweekly" → BIWEEKLY. Anything else is kept in notes and flagged. Blank → flagged "no par".
+- `countUnit` and `packSize` are never guessed. Every product is flagged "units unconfirmed" until reviewed with Gabe.
+- Names containing "only for production" or "only when needed" → AS_NEEDED. No par → TRACK_ONLY. Flagged products are TRACK_ONLY until cleared.
+- The "Chicken Ramen Noodles" row has a tab inside the place field: split, parse, flag.
+- Trailing "\*" on a supplier is stripped and noted.
+- Creates the store, one OWNER "Gabe" (PIN from `SEED_OWNER_PIN`), default ReportSettings (Sunday 20:00, inactive, no recipients).
+- Refuses to run if products exist unless `--force`. Prints a review report: product count per location, supplier list, and every flagged product with reasons.
+
+---
+
+## 7. Sprints
+
+Each sprint lists its goal, tasks and done-when. Tasks run in order.
+
+### Sprint 0 — Foundation
+
+Goal: an empty app deployed to both environments with the correct database flow. 0. `git init` inside the project folder (Stephen creates the private GitHub repo and pushes).
+
+1. Manual scaffold (not create-next-app): Next.js app, CSS modules baseline, `src/lib/db.ts` (Prisma client with the Neon adapter, pooled `DATABASE_URL`), `src/lib/time.ts` (small set of store-time-zone helpers). No empty placeholder folders.
+2. next-intl setup (no locale URL prefix; cookie `locale`, non-httpOnly, 1 year, fallback `en`; user locale added in Sprint 2), `messages/en.json` + `es.json`, `scripts/check-i18n.ts` (via `tsx`), `npm run check:i18n`.
+3. Prisma 7 setup: `prisma.config.ts` (CLI uses `DIRECT_URL`), schema with generator + datasource only (a throwaway placeholder model is allowed if generate requires one; **no migration is created in Sprint 0**; Sprint 1 removes it), `.env.example`, `scripts/vercel-build.sh` (generate; `migrate deploy` only when `VERCEL_ENV=production`; build), `scripts/check-env.ts` prod guard. No `db push` or `migrate reset` scripts.
+4. Stephen creates the Neon project (main = prod, `dev` branch) and the Vercel project, and sets the env vars (Production and Preview scopes only; Development scope left empty; marked Sensitive). Claude Code writes `docs/ENVIRONMENTS.md` with the exact steps and which variable goes where.
+5. Placeholder home page: translated app name, environment label from `VERCEL_ENV`, a `SELECT 1` showing only "database: ok/error", `robots: noindex`. Deployed to Preview (dev DB) and Production (prod DB).
+
+Done when: both deploys load and show "database: ok", `check:i18n` passes, `check-env` passes locally, the local `.env` has no prod URL.
+
+### Sprint 1 — Schema and seed
+
+1. Full schema from section 5 as the first migration (authored against dev).
+2. CSV import per section 6.
+3. Seed review report.
+
+Done when: the dev DB is seeded, the review report is produced, and the migration is ready to `migrate deploy` (prod is **not** seeded until Sprint 10).
+
+### Sprint 2 — Auth core
+
+1. `src/lib/auth/`: `pin.ts` (hash, rules, atomic lockout), `device.ts` (device ID, binding, reset), `session.ts` (create, verify, sliding/absolute expiry rules per role, revoke), `guard.ts` (`requireUser(minRole)` for pages, actions and routes), `roles.ts`, `audit.ts`.
+2. Login flow: name grid then PIN keypad (en/es), device binding, error states (wrong PIN, locked, other device). Minimal PWA manifest so the app can be installed; STAFF in a browser tab get "Add to Home Screen" instructions instead of the PIN pad (full offline service worker is still Sprint 6).
+3. Logout (blocked while offline counts are pending; stub until Sprint 6).
+4. App layout that calls the guard once; role-aware navigation.
+
+Done when: STAFF can't log in on a second device; lockout works and can't be exceeded with parallel requests; every protected route rejects with no session.
+
+### Sprint 3 — Geofence
+
+1. Store geofence settings (Owner): "use my current location" button, radius, map preview (static map or plain coordinates; no paid map API).
+2. Location capture at login and count-session start; `GeoCheck` rows; staff blocked outside the fence or when permission is denied, with clear en/es instructions for iPhone and Android.
+3. Login screen asks for location before showing names; off-site shows only Managers and Owner.
+
+Done when: a staff login from outside the radius is refused, a Manager login from anywhere works, and every check is logged.
+
+### Sprint 4 — Admin
+
+1. Users: create, edit, role, PIN set/reset, unlock, reset device, deactivate (Manager limited to STAFF; Owner all).
+2. Locations, suppliers (with kind), products (all fields in section 4, alternates, reordering within a location).
+3. Review queue: every `needsReview` product with its reasons; clearing it sets the order type.
+4. Store settings: `showParToStaff`, time zone (display only), report schedule and recipients.
+5. QR sheet: printable page with one QR per location (deep links).
+6. All admin writes go through `AuditLog`.
+
+Done when: Gabe could clear the full review queue on his phone.
+
+### Sprint 5 — Count screen (online)
+
+1. Location picker and the deep-link entry (`/count?loc=`).
+2. Product list in shelf order, big tap targets, stepper and keyboard entry, "order units + loose" entry where `packSize` exists, "skip / not counted".
+3. Par shown only per `showParToStaff` and role.
+4. Submit writes `CountEntry` rows with `clientId`; staff "my recent counts" with correction (new superseding entry).
+
+Done when: a full walk-through of the shop can be counted on a phone in one pass.
+
+### Sprint 6 — Offline
+
+1. PWA manifest and service worker: app shell, count screen and product list cached; versioned cache with update prompt.
+2. Local-first write queue (IndexedDB, localStorage fallback), sync loop (load / online / foreground / 30s), idempotent `POST /api/counts/sync`.
+3. Pending badge, sent confirmation, logout block, expired-session grace (48h) per section 4.
+4. Manual test script in `docs/OFFLINE_TEST.md` (airplane mode in the walk-in, reload while offline, close app with pending counts, session expiring with pending counts).
+
+Done when: every scenario in the test script passes on an iPhone and an Android phone.
+
+### Sprint 7 — Report engine
+
+1. Order calculation per section 4 (cadence, order type, packSize rounding, primary supplier grouping, "Check these", "Not counted", who counted).
+2. `GET /api/report/due` (secret-protected, store-time-zone aware, builds once per period), `POST /api/report/result`.
+3. In-app Preview and Send now (Manager+); `lastOrderedAt` updated when a report is marked sent.
+4. HTML email template (en; plain-text fallback).
+
+Done when: the preview for the seeded data matches a hand calculation for 10 sample products.
+
+### Sprint 8 — Apps Script mailer
+
+1. `apps-script/` folder in the repo: `Code.gs` (hourly trigger, fetch, MailApp send, result post-back, log tab in the Sheet), `setup()` that installs the trigger.
+2. `docs/APPS_SCRIPT_SETUP.md`: creating the Sheet, script properties (endpoint URL, secret), running `setup()`, transferring ownership to the business account and re-running `setup()` as the new owner.
+
+Done when: a scheduled send arrives from the test account at the configured time.
+
+### Sprint 9 — Logs and exports
+
+1. Count log screen: filters by date range (store time zone), user, location, product, fence result; paginated.
+2. Audit log screen.
+3. CSV export for both (Manager+).
+
+Done when: Gabe can answer "who counted strawberries last Sunday and were they at the shop" in under a minute.
+
+### Sprint 10 — Launch
+
+1. `migrate deploy` to prod via a production deploy; seed prod once.
+2. Review session with Gabe: clear the review queue, confirm units and par, add staff, set the geofence at the shop, print QR codes.
+3. Field test: one full count with real staff, including the walk-in with no signal.
+4. Enable the report schedule; transfer the Apps Script Sheet; `docs/HANDOFF.md` for Gabe (plain language).
+
+---
+
+## 8. Open questions
+
+- **Q1 — Outside the fence or location denied (STAFF):** this plan **blocks** counting. The alternative is to allow it and flag those counts as off-site in the log and email. Stephen's recommendation: block. Confirm before Sprint 3.
+- **Q2 — showParToStaff:** waiting on Gabe; defaults to off and is a setting, so it doesn't block any sprint.
+- **Q3 — Report recipients and send time:** Gabe to confirm before Sprint 10.
+
+---
+
+## 9. Sprint status
+
+| Sprint             | Status      | Notes |
+| ------------------ | ----------- | ----- |
+| 0 Foundation       | Not started |       |
+| 1 Schema and seed  | Not started |       |
+| 2 Auth core        | Not started |       |
+| 3 Geofence         | Not started |       |
+| 4 Admin            | Not started |       |
+| 5 Count screen     | Not started |       |
+| 6 Offline          | Not started |       |
+| 7 Report engine    | Not started |       |
+| 8 Apps Script      | Not started |       |
+| 9 Logs and exports | Not started |       |
+| 10 Launch          | Not started |       |
+
+---
+
+## 10. Later (separate projects)
+
+- Time clock for Gabe, reusing User, Device, Session and the geofence.
+- Clover sales to estimate usage between counts (`cloverItemId`).
+- Optional link to Yummy Finances for cost per item. Read-only, one direction.
