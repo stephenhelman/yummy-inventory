@@ -357,8 +357,8 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | ------------------ | ----------- | ----- |
 | 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
 | 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod has no seed until Sprint 10. Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
-| 2 Auth core        | Code complete, awaiting phone test | Tasks 1-5 done. Open: run `docs/PHONE_TEST_CHECKLIST.md` on a Preview (Deployment Protection off) on a real iPhone and Android; also decide whether Android needs a service worker (ask Stephen before adding one). |
-| 3 Geofence         | Not started |       |
+| 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
+| 3 Geofence         | In progress | Task 1 done (GeoCheck.detail migration, fence.ts, fence-math checks). |
 | 4 Admin            | Not started |       |
 | 5 Count screen     | Not started |       |
 | 6 Offline          | Not started |       |

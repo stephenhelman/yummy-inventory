@@ -5,6 +5,7 @@
 // "user.unlock" / "device.reset" rows stay on dev until the next `migrate reset`.
 import { formatInTimeZone } from "date-fns-tz";
 import { assertNotProd } from "./check-env";
+import type { StoreFence } from "../src/lib/geo/fence";
 
 type Check = { name: string; fn: () => Promise<void> | void };
 const checks: Check[] = [];
@@ -26,6 +27,9 @@ async function main() {
   const { computeExpiry, isSessionLive, loadSessionByToken, touchSession } = await import("../src/lib/auth/session");
   const { assertAuthEnv, browserStaffLoginAllowed } = await import("../src/lib/auth/env");
   const { canManage, ForbiddenError } = await import("../src/lib/auth/roles");
+  const { MAX_ACCURACY_METERS, MAX_READING_AGE_MS, evaluateFence, haversineMeters, parseGeoInput } = await import(
+    "../src/lib/geo/fence"
+  );
 
   const storeId = await getStoreId();
   const owner = await db.user.findFirstOrThrow({ where: { role: "OWNER", storeId } });
@@ -416,6 +420,114 @@ async function main() {
     }
     assert(threw, "unsupported locale rejected");
     eq((await db.user.findUniqueOrThrow({ where: { id: u.id } })).locale, "es", "unchanged after rejection");
+  });
+
+  // ---------- geofence math (pure, no database) ----------
+  const SHOP: StoreFence = { geoLat: 31.7619, geoLng: -106.485, geoRadiusMeters: 150 };
+  const NOW = new Date("2026-06-01T18:00:00Z");
+  // A point `meters` due north of the shop (1 degree of latitude is about 111,195 m on this sphere).
+  const northOf = (meters: number) => ({ lat: (SHOP.geoLat as number) + meters / 111_194.93, lng: SHOP.geoLng as number });
+  const fixAt = (meters: number, accuracy: number, ageMs = 0) =>
+    ({ kind: "fix", ...northOf(meters), accuracy, timestamp: NOW.getTime() - ageMs }) as const;
+  const staff = (input: Parameters<typeof evaluateFence>[0]["input"], store = SHOP) =>
+    evaluateFence({ input, store, role: "STAFF", now: NOW });
+
+  check("fence: haversine known distances", () => {
+    eq(Math.round(haversineMeters({ lat: 0, lng: 0 }, { lat: 0, lng: 0 })), 0, "same point");
+    eq(Math.round(haversineMeters({ lat: 0, lng: 0 }, { lat: 1, lng: 0 })), 111195, "1 degree latitude");
+    eq(Math.round(haversineMeters({ lat: 0, lng: 0 }, { lat: 0, lng: 1 })), 111195, "1 degree longitude at equator");
+    const d100 = haversineMeters({ lat: SHOP.geoLat as number, lng: SHOP.geoLng as number }, northOf(100));
+    assert(Math.abs(d100 - 100) < 0.5, `100 m north measured ${d100}`);
+  });
+  check("fence: inside, outside and the exact edge of the radius", () => {
+    eq(staff(fixAt(0, 10)).reason, "OK", "at the shop");
+    eq(staff(fixAt(100, 10)).reason, "OK", "100 m away");
+    // Floating point cannot land exactly on 150.000 m, so test either side of the edge.
+    eq(staff(fixAt(149.99, 0)).reason, "OK", "1 cm inside the radius");
+    eq(staff(fixAt(150.01, 0)).reason, "OUTSIDE", "1 cm past the radius");
+    eq(staff(fixAt(151, 0)).reason, "OUTSIDE", "1 m past the radius");
+    eq(staff(fixAt(500, 10)).reason, "OUTSIDE", "500 m away");
+    eq(staff(fixAt(500, 10)).allowed, false, "outside is blocked");
+  });
+  check("fence: accuracy can rescue a near-edge reading, up to the cap", () => {
+    eq(staff(fixAt(200, 60)).reason, "OK", "200 m with 60 m accuracy: 140 <= 150");
+    eq(staff(fixAt(250, 60)).reason, "OUTSIDE", "250 m with 60 m accuracy: 190 > 150");
+    eq(staff(fixAt(240, MAX_ACCURACY_METERS)).reason, "OK", "accuracy exactly at the cap still counts");
+  });
+  check("fence: accuracy above the cap is POOR_ACCURACY only when it would otherwise pass", () => {
+    const near = staff(fixAt(50, MAX_ACCURACY_METERS + 1));
+    eq(near.reason, "UNAVAILABLE", "near the shop, poor accuracy");
+    eq(near.detail, "POOR_ACCURACY", "detail says why");
+    eq(near.allowed, false, "blocked");
+    const far = staff(fixAt(4000, 5000));
+    eq(far.reason, "UNAVAILABLE", "4 km away with 5 km accuracy would pass the raw rule");
+    eq(far.detail, "POOR_ACCURACY", "so it is reported as poor accuracy, not as passing");
+    const clearlyOut = staff(fixAt(20_000, 5000));
+    eq(clearlyOut.reason, "OUTSIDE", "20 km away is outside even with 5 km accuracy");
+    eq(clearlyOut.detail, null, "no detail: the cap is not the only failing condition");
+  });
+  check("fence: denied, unavailable, timeout, missing input", () => {
+    eq(staff({ kind: "error", error: "DENIED" }).reason, "DENIED", "denied");
+    const un = staff({ kind: "error", error: "UNAVAILABLE" });
+    eq(un.reason, "UNAVAILABLE", "unavailable");
+    eq(un.detail, null, "unavailable has no detail");
+    const to = staff({ kind: "error", error: "TIMEOUT" });
+    eq(to.reason, "UNAVAILABLE", "timeout reason");
+    eq(to.detail, "TIMEOUT", "timeout detail");
+    const none = staff(null);
+    eq(none.reason, "UNAVAILABLE", "no reading");
+    eq(none.detail, "BAD_INPUT", "no reading detail");
+    assert([staff({ kind: "error", error: "DENIED" }), un, to, none].every((r) => !r.allowed && r.fix === null), "all blocked, no coordinates kept");
+  });
+  check("fence: stale or future timestamps are refused", () => {
+    eq(staff(fixAt(10, 10, MAX_READING_AGE_MS)).reason, "OK", "exactly at the age limit is fine");
+    const old = staff(fixAt(10, 10, MAX_READING_AGE_MS + 1));
+    eq(old.detail, "STALE", "too old");
+    eq(old.reason, "UNAVAILABLE", "too old reason");
+    eq(staff(fixAt(10, 10, -61_000)).detail, "STALE", "more than a minute in the future");
+    eq(staff(fixAt(10, 10, -30_000)).reason, "OK", "small clock drift is tolerated");
+  });
+  check("fence: malformed input is rejected before any math", () => {
+    const bad: unknown[] = [
+      undefined, null, "x", 5, {}, { kind: "fix" },
+      { kind: "fix", lat: NaN, lng: 0, accuracy: 5, timestamp: 1 },
+      { kind: "fix", lat: Infinity, lng: 0, accuracy: 5, timestamp: 1 },
+      { kind: "fix", lat: 91, lng: 0, accuracy: 5, timestamp: 1 },
+      { kind: "fix", lat: 0, lng: 181, accuracy: 5, timestamp: 1 },
+      { kind: "fix", lat: 0, lng: 0, accuracy: -1, timestamp: 1 },
+      { kind: "fix", lat: "31.7", lng: 0, accuracy: 5, timestamp: 1 },
+      { kind: "error", error: "NOPE" },
+    ];
+    for (const raw of bad) eq(parseGeoInput(raw), null, `rejects ${JSON.stringify(raw)}`);
+    const good = parseGeoInput({ kind: "fix", lat: 31.7, lng: -106.4, accuracy: 12, timestamp: 5, extra: "dropped" });
+    assert(good !== null && good.kind === "fix" && !("extra" in good), "valid fix kept, extra keys dropped");
+    eq(parseGeoInput({ kind: "error", error: "DENIED" })?.kind, "error", "valid error kept");
+    const r = staff(parseGeoInput({ kind: "fix", lat: 91, lng: 0, accuracy: 5, timestamp: NOW.getTime() }));
+    eq(r.detail, "BAD_INPUT", "bad coordinates reach the fence as BAD_INPUT");
+  });
+  check("fence: a store with no coordinates blocks STAFF (fail closed) but not leaders", () => {
+    const unset = { geoLat: null, geoLng: null, geoRadiusMeters: 150 };
+    const r = staff(fixAt(0, 5), unset);
+    eq(r.reason, "UNAVAILABLE", "reason");
+    eq(r.detail, "NOT_CONFIGURED", "detail");
+    eq(r.allowed, false, "blocked");
+    eq(evaluateFence({ input: fixAt(0, 5), store: unset, role: "MANAGER", now: NOW }).allowed, true, "manager still allowed");
+  });
+  check("fence: MANAGER and OWNER are exempt anywhere, location kept when given", () => {
+    for (const role of ["MANAGER", "OWNER"] as const) {
+      const far = evaluateFence({ input: fixAt(50_000, 20), store: SHOP, role, now: NOW });
+      eq(far.reason, "EXEMPT", `${role} far away`);
+      eq(far.allowed, true, `${role} allowed`);
+      eq(far.inside, false, `${role} not inside`);
+      assert(far.fix !== null, `${role} location kept`);
+      const near = evaluateFence({ input: fixAt(10, 10), store: SHOP, role, now: NOW });
+      eq(near.inside, true, `${role} inside is still recorded as inside`);
+      const denied = evaluateFence({ input: { kind: "error", error: "DENIED" }, store: SHOP, role, now: NOW });
+      eq(denied.reason, "EXEMPT", `${role} with location denied`);
+      eq(denied.allowed, true, `${role} denied is allowed`);
+      assert(denied.fix === null, `${role} no coordinates when denied`);
+      eq(evaluateFence({ input: null, store: SHOP, role, now: NOW }).allowed, true, `${role} with no reading`);
+    }
   });
 
   // ---------- run ----------

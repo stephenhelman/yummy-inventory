@@ -177,6 +177,9 @@ model GeoCheck {
   accuracy    Float?
   insideFence Boolean
   reason      GeoReason
+  // Why, when `reason` alone is not enough for the log: POOR_ACCURACY, NOT_CONFIGURED, STALE,
+  // TIMEOUT, BAD_INPUT, or null. A string (not an enum) like AuthAttempt.reason.
+  detail      String?
   createdAt   DateTime  @default(now())
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
