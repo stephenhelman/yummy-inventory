@@ -72,5 +72,22 @@
     "goToLogin": "Go to sign in",
     "signInNote": "Do not sign in from the browser. Staff sign in only from the installed app.",
     "newPhoneNote": "New phone, or deleted the app? Install it again, then ask a manager to reset your phone."
+  },
+  "nav": {
+    "label": "Main",
+    "home": "Home",
+    "count": "Count",
+    "admin": "Admin",
+    "logs": "Logs",
+    "settings": "Settings"
+  },
+  "shell": {
+    "logout": "Sign out",
+    "pendingCounts": "{count, plural, one {# count is still waiting to send. Connect to the internet and wait for it to send before signing out.} other {# counts are still waiting to send. Connect to the internet and wait for them to send before signing out.}}",
+    "roles": {
+      "STAFF": "Staff",
+      "MANAGER": "Manager",
+      "OWNER": "Owner"
+    }
   }
 }

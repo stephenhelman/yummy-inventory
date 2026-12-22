@@ -1,0 +1,14 @@
+.shell { min-height: 100dvh; display: flex; flex-direction: column; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1rem; padding-top: max(0.75rem, env(safe-area-inset-top)); border-bottom: 1px solid #ead9c4; background: #fffaf3; }
+.who { display: grid; line-height: 1.2; }
+.name { font-weight: 700; }
+.role { font-size: 0.8rem; color: #7a6a5a; }
+.main { flex: 1; padding: 1rem; }
+.nav { display: flex; gap: 0.25rem; padding: 0.5rem 1rem; padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); border-top: 1px solid #ead9c4; background: #fffaf3; position: sticky; bottom: 0; }
+.navLink, .navActive { flex: 1; text-align: center; padding: 0.75rem 0.5rem; min-height: 44px; border-radius: 10px; text-decoration: none; color: #5a4a3a; font-weight: 600; }
+.navActive { background: #c2410c; color: #fff; }
+.tools { display: flex; align-items: center; gap: 0.75rem; }
+.logout { display: grid; gap: 0.25rem; justify-items: end; }
+.logoutButton { min-height: 44px; padding: 0 1rem; border-radius: 10px; border: 1px solid #c2410c; background: transparent; color: #c2410c; font-weight: 600; cursor: pointer; }
+.logoutButton:disabled { opacity: 0.6; }
+.logoutWarn { margin: 0; max-width: 16rem; font-size: 0.8rem; color: #b91c1c; text-align: right; }

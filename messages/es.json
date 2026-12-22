@@ -72,5 +72,22 @@
     "goToLogin": "Ir a iniciar sesión",
     "signInNote": "No entres desde el navegador. El personal entra solo desde la app instalada.",
     "newPhoneNote": "¿Teléfono nuevo o borraste la app? Instálala otra vez y pide a un gerente que restablezca tu teléfono."
+  },
+  "nav": {
+    "label": "Principal",
+    "home": "Inicio",
+    "count": "Conteo",
+    "admin": "Admin",
+    "logs": "Registros",
+    "settings": "Ajustes"
+  },
+  "shell": {
+    "logout": "Cerrar sesión",
+    "pendingCounts": "{count, plural, one {Todavía hay # conteo por enviar. Conéctate a internet y espera a que se envíe antes de cerrar sesión.} other {Todavía hay # conteos por enviar. Conéctate a internet y espera a que se envíen antes de cerrar sesión.}}",
+    "roles": {
+      "STAFF": "Personal",
+      "MANAGER": "Gerente",
+      "OWNER": "Dueño"
+    }
   }
 }

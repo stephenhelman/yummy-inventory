@@ -100,7 +100,7 @@ Deny by default. Every page, server action and route handler goes through one gu
 - Name grid, then PIN keypad (pattern from the Comfy Clean time clock, rewritten, not copied).
 - PIN length: STAFF 4 digits; MANAGER and OWNER 6 digits.
 - PINs hashed with bcryptjs. A PIN is only ever checked against the user whose name was tapped, so PINs do not need to be unique.
-- Lockout: 5 wrong PINs lock that user for 15 minutes. The attempt counter is a single atomic update. A Manager or Owner can unlock early. Every attempt (success or failure) is written to `AuthAttempt`.
+- Lockout: 5 wrong PINs lock that user for 15 minutes. The attempt counter is a single atomic update (a wrong PIN counts as attempt 1 if the previous failure was over 24 hours ago). A Manager or Owner can unlock early. Every attempt (success or failure) is written to `AuthAttempt`.
 - The PIN is verified **before** any device or session check, and a device-check rejection does **not** count as a failed attempt. The "user not found" path takes the same time as a wrong PIN.
 
 ### Sessions and devices
@@ -177,13 +177,26 @@ Google Apps Script in a Google Sheet owned by the business account. An hourly ti
 
 ---
 
+### As built in Sprint 2 (these refine the decisions above)
+
+- **Device cookie:** `device` (httpOnly, secure in production, `sameSite=lax`, 1 year) holds a random 256-bit ID; only its SHA-256 is stored. It is issued on the first visit to `/login` in any mode. STAFF still must be in the installed app to log in, unless the dev-only `ALLOW_BROWSER_STAFF_LOGIN=true` is set. That flag cannot be enabled in production: it throws at import, `browserStaffLoginAllowed()` is false in any production build, and `scripts/vercel-build.sh` fails a Production build if the variable exists.
+- **Installed mode** is reported by the browser (`navigator.standalone` / `display-mode: standalone`); the server cannot verify it. It is a UX guard, not a security control.
+- **Binding** locks the user row (`SELECT ... FOR UPDATE`) so two simultaneous first logins cannot both bind. A revoked device row for the same phone is reused (un-revoked) when it binds again.
+- **Session expiry:** STAFF next 04:00 store time strictly after login; MANAGER/OWNER absolute 12h plus idle 30 min from `lastSeenAt` (touch throttled to once a minute). A new login revokes older live sessions on that device. Session cookie max age is `expiresAt` plus 48h.
+- **Auth reason codes** (`AuthAttempt.reason`): SUCCESS, WRONG_PIN, LOCKED_NOW, LOCKED, UNKNOWN_USER, INACTIVE_USER, BAD_FORMAT, NOT_INSTALLED, DEVICE_LIMIT.
+- **Guard:** `requireUser(minRole)` for pages (redirects to `/login`, or 404 for a too-low role); `withAuth(minRole, handler)` for route handlers (JSON 401/403). Role and active flag are re-read from the database on every request in one cached query.
+- **Server functions with no UI yet (Sprint 4 adds the screens):** `unlockUser` and `resetUserDevices` (both check `canManage`, write an audit row, and reset also revokes sessions).
+- **Routes:** `/login`, `/install` (public, en/es, iPhone and Android steps), `/status` (public environment + database check; moved from `/`), `/api/me`, `/manifest.webmanifest`, `/pwa-icon/{192,512,maskable}`, `/icon`, `/apple-icon`. `/` is now the signed-in home inside the `(app)` shell.
+- **Shell:** `(app)` layout calls `requireUser()` once, shows name and role, language switch, sign out, and a bottom nav from `visibleNav(role)`. Sign out revokes the session and clears the `session` cookie but keeps `device`. It first asks `getPendingCount()` (stub returning 0 until Sprint 6) and blocks with a message if counts are waiting.
+- **Icons are placeholders** (white "Y" on orange, `next/og`). Replace `src/components/AppIcon.tsx` with Gabe's logo later. No service worker yet.
+
 ## 5. Data model (target end state)
 
 All business tables carry `storeId`.
 
 - **Store**: id, name, timezone (default `America/Denver`), geoLat, geoLng, geoRadiusMeters (default 150), showParToStaff (default false), createdAt.
 - **enum Role**: STAFF, MANAGER, OWNER.
-- **User**: id, storeId, name, role, pinHash, pinAttempts, pinLockedUntil, locale (default `en`), active, deactivatedAt, createdAt, updatedAt.
+- **User**: id, storeId, name, role, pinHash, pinAttempts, pinLockedUntil, pinLastFailedAt (nullable; a wrong PIN counts as attempt 1 when the last failure is null or over 24h old), locale (default `en`), active, deactivatedAt, createdAt, updatedAt.
 - **Device**: id, userId, deviceIdHash, label (user agent hint), boundAt, lastSeenAt, revokedAt.
 - **Session**: id, userId, deviceId, tokenHash (sha256, unique), createdAt, lastSeenAt, expiresAt (the **absolute** expiry: 4:00 AM store time for STAFF, createdAt + 12h for MANAGER/OWNER; the 30-minute idle rule is computed from lastSeenAt), revokedAt.
 - **AuthAttempt**: id, storeId, userId?, deviceIdHash?, success, reason, geoLat?, geoLng?, geoAccuracy?, insideFence?, createdAt.
@@ -344,7 +357,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | ------------------ | ----------- | ----- |
 | 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
 | 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod has no seed until Sprint 10. Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
-| 2 Auth core        | Not started |       |
+| 2 Auth core        | Code complete, awaiting phone test | Tasks 1-5 done. Open: run `docs/PHONE_TEST_CHECKLIST.md` on a Preview (Deployment Protection off) on a real iPhone and Android; also decide whether Android needs a service worker (ask Stephen before adding one). |
 | 3 Geofence         | Not started |       |
 | 4 Admin            | Not started |       |
 | 5 Count screen     | Not started |       |

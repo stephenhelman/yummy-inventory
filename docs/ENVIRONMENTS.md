@@ -81,6 +81,13 @@ Do this once `/status` exists and is pushed (since Sprint 2 the home page `/` is
    - Check that the pooled URL contains `-pooler` and the direct one does not.
    - Redeploy after changing any variable. Vercel applies new values only to new builds.
 
+## Preview and dev data safety (Sprint 2)
+
+- **Previews are public.** To test the installed app on a real phone, Deployment Protection must be off for Previews. So anyone with a Preview URL can see the login name grid.
+- **Dev holds no real secrets or real data.** Only the seeded catalog and throwaway test users.
+- **The dev owner PIN must never be a value that has appeared in a log, report, chat or screenshot.** If it has, re-seed dev (`prisma migrate reset`, then `npm run db:seed` with a new `SEED_OWNER_PIN`).
+- **`ALLOW_BROWSER_STAFF_LOGIN`** is for local `.env` only (optionally Preview). Never add it to the Production scope: the Production build fails if it exists.
+
 ## Rules to remember
 
 - `prisma migrate dev`, `migrate reset` and `db push` only ever run against dev (locally). If unsure which database a command targets, stop and check `.env`.
