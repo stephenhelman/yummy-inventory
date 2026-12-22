@@ -331,7 +331,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 
 | Sprint             | Status      | Notes |
 | ------------------ | ----------- | ----- |
-| 0 Foundation       | Not started |       |
+| 0 Foundation       | Code complete, awaiting deploy check | Tasks 0-5 done locally. Open: Preview and Production deploys must both show "database: ok" (see docs/ENVIRONMENTS.md section 5), then mark Done. Deferred: nothing. |
 | 1 Schema and seed  | Not started |       |
 | 2 Auth core        | Not started |       |
 | 3 Geofence         | Not started |       |

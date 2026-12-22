@@ -3,6 +3,15 @@
     "appName": "Yummy Inventory"
   },
   "home": {
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "environmentLabel": "Environment",
+    "databaseLabel": "Database",
+    "databaseOk": "ok",
+    "databaseError": "error",
+    "env": {
+      "production": "production",
+      "preview": "preview",
+      "local": "local"
+    }
   }
 }
