@@ -19,6 +19,8 @@
     "postinstall": "prisma generate",
     "db:seed": "tsx scripts/seed.ts",
     "db:seed:dry": "tsx scripts/seed.ts --dry-run",
+    "db:reset:dev": "tsx scripts/db-reset-dev.ts",
+    "dev:user": "tsx scripts/dev-user.ts",
     "check:auth": "tsx scripts/check-auth.ts"
   },
   "dependencies": {

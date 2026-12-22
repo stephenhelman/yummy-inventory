@@ -85,14 +85,41 @@ Do this once `/status` exists and is pushed (since Sprint 2 the home page `/` is
 
 - **Previews are public.** To test the installed app on a real phone, Deployment Protection must be off for Previews. So anyone with a Preview URL can see the login name grid.
 - **Dev holds no real secrets or real data.** Only the seeded catalog and throwaway test users.
-- **The dev owner PIN must never be a value that has appeared in a log, report, chat or screenshot.** If it has, re-seed dev (`prisma migrate reset`, then `npm run db:seed` with a new `SEED_OWNER_PIN`).
+- **The dev owner PIN must never be a value that has appeared in a log, report, chat or screenshot.** If it has, re-seed dev with `npm run db:reset:dev` and a new `SEED_OWNER_PIN` (see "Resetting dev and creating test users").
 - **`ALLOW_BROWSER_STAFF_LOGIN`** is for local `.env` only (optionally Preview). Never add it to the Production scope: the Production build fails if it exists.
+
+## Resetting dev and creating test users
+
+**`npm run db:reset:dev` is the ONLY way to reset the dev database.** Do not run `prisma migrate reset` or `prisma db push` by hand.
+
+1. Put your own owner PIN in `.env` as `SEED_OWNER_PIN` (6 digits, not all the same, not a straight sequence). It must never be a value that has appeared in a log, report, chat or screenshot.
+2. Run `npm run db:reset:dev`. It does these steps in order and stops at the first failure:
+   - the prod guard (`assertNotProd`), then refuses if `VERCEL_ENV=production`;
+   - checks that `DATABASE_URL` and `DIRECT_URL` name the same endpoint;
+   - validates `SEED_OWNER_PIN` **before** dropping anything;
+   - prints `TARGET: dev database, endpoint ep-...`;
+   - runs `prisma migrate reset --force`, then the seed.
+3. `npm run db:reset:dev -- --dry-run` runs every check and prints the target but changes nothing. Use it if you are unsure which database `.env` points at.
+4. `--prod-confirm` is not accepted by this script. It never runs against prod.
+
+Test users for phone testing (dev only, same guards, never accepts `--prod-confirm`):
+
+```
+npm run dev:user -- --name "Test Staff" --role STAFF --pin 4821 [--locale es]
+npm run dev:user -- --name "Test Manager" --role MANAGER --pin 482916
+npm run dev:user -- --reset-device "Test Staff"
+```
+
+- The PIN is checked with the app's rules (STAFF 4 digits, MANAGER/OWNER 6, no all-same or straight sequences) and is never printed.
+- A PIN typed on the command line lands in your shell history, so use a throwaway value, never a real one.
+- `--reset-device` revokes that user's devices and sessions, acting as the owner, and writes an audit row. The same phone can bind again afterward.
+- A name that already exists (any capitalization) is refused.
 
 ## Rules to remember
 
-- `prisma migrate dev`, `migrate reset` and `db push` only ever run against dev (locally). If unsure which database a command targets, stop and check `.env`.
+- `prisma migrate dev` and `db push` only ever run against dev (locally). Resetting dev goes only through `npm run db:reset:dev`. If unsure which database a command targets, stop and check `.env`.
 - Preview builds never migrate. Apply a branch's migration to dev with `migrate dev` locally **before** pushing the branch, so Preview matches its code.
 - Production builds migrate before the new code goes live, so each migration must be backward compatible with the code currently in production. Add first, remove in a later release.
-- `CountEntry` and `AuditLog` are append-only at the database level: triggers reject UPDATE, DELETE and TRUNCATE. To clear counts or audit rows on **dev**, run `prisma migrate reset` (it drops and recreates all tables, so it also removes the seed and users; re-run `db:seed` afterwards). Deleting them row by row or with SQL will fail by design. Never do this on prod.
+- `CountEntry` and `AuditLog` are append-only at the database level: triggers reject UPDATE, DELETE and TRUNCATE. To clear counts or audit rows on **dev**, run `npm run db:reset:dev` (it drops and recreates all tables, so it also removes the seed and users, and the script re-seeds). Deleting them row by row or with SQL will fail by design. Never do this on prod.
 - Re-branching dev from prod is your call, not Claude Code's. After launch it copies real data (including PIN hashes) into dev. That is accepted.
 - The prod seed (Sprint 10) is run by you, once, with the prod `DIRECT_URL` set inline in that one shell command and never saved to a file.

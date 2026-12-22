@@ -1,6 +1,6 @@
 # Real-phone test checklist (Sprint 2)
 
-Run on a **Vercel Preview** (HTTPS, Deployment Protection off for Previews, reads the dev database). Use a throwaway STAFF user (4-digit PIN) and a MANAGER user (6-digit PIN) created on dev. Test the iPhone and an Android phone separately. Note any step that fails and what the screen showed.
+Run on a **Vercel Preview** (HTTPS, Deployment Protection off for Previews, reads the dev database). Create a throwaway STAFF user (4-digit PIN) and a MANAGER user (6-digit PIN) on dev with `npm run dev:user` (see docs/ENVIRONMENTS.md). Reset a phone with `npm run dev:user -- --reset-device "<name>"`. Test the iPhone and an Android phone separately. Note any step that fails and what the screen showed.
 
 ## A. Install (iPhone, Safari)
 1. Open the Preview URL in Safari. Tap a STAFF name, enter the PIN. Expect the "Add to Home Screen" notice, not a login.
@@ -21,7 +21,7 @@ Run on a **Vercel Preview** (HTTPS, Deployment Protection off for Previews, read
 
 ## D. Devices
 1. STAFF already signed in on phone 1. Install and try the same user on phone 2 (or Android). Expect "set up on another phone. Ask a manager."
-2. After a manager reset (run `resetUserDevices` via a script on dev), phone 2 can sign in and phone 1 is signed out.
+2. After a manager reset (`npm run dev:user -- --reset-device "<name>"`), phone 2 can sign in and phone 1 is signed out.
 
 ## E. Session and language
 1. Close and reopen the installed app: still signed in (same day).
