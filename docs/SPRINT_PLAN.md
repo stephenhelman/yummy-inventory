@@ -216,6 +216,15 @@ Source: `data/seed/inventory.csv` (Gabe's export; first row is a title, second i
 - Creates the store, one OWNER "Gabe" (PIN from `SEED_OWNER_PIN`), default ReportSettings (Sunday 20:00, inactive, no recipients).
 - Refuses to run if products exist unless `--force`. Prints a review report: product count per location, supplier list, and every flagged product with reasons.
 
+### As built in Sprint 1 (these refine the rules above)
+
+- **Location headers.** A name ending in ":" is a header. Other name-only rows are headers only if listed in `HEADER_NAMES` (`scripts/seed/config.ts`); every other name-only row is a product and is listed in the report ("Name-only rows treated as products"). Header text is cleaned (colon dropped, ALL CAPS title-cased). `LOCATION_ALIASES` merges `FREEZER "WIC" :` into the default "Freezer", so Base Prima is sortOrder 1 and the WIC rows follow.
+- **Quantity parsing.** Accepted: a bare number (`6`), glued units (`6LBS`, `1lb`), `<number> <unit>` with the unit lowercased, a cadence suffix after "/" (`/mth`, `/month`, `/monthly`, `/biweekly`, spaces allowed), and fractions with numerator 1 and denominator 2, 3 or 4 (`1/2 case` = 0.5). Anything else (`2/4 production`, `2- 5lb bags`, `Set of 2`, `2/box`) leaves par empty and keeps the text in `notes`.
+- **Import state.** Every product imports as `needsReview = true` and `orderType = TRACK_ONLY`. The name-based AS_NEEDED suggestion is kept only as the reason `SUGGEST_AS_NEEDED`. `nameEs` stays null. `Location` and `Supplier` rows are created from the file; supplier `kind` comes from `SUPPLIER_KINDS` in the config.
+- **Reason codes** (`Product.reviewReasons`): `UNITS_UNCONFIRMED` (every product), `NO_PAR`, `PAR_UNPARSED`, `PAR_FRACTION`, `NO_SUPPLIER`, `UNKNOWN_SUPPLIER`, `SUPPLIER_ASTERISK`, `TAB_IN_PLACE`, `SUGGEST_AS_NEEDED`.
+- **Running it.** `npm run db:seed:dry` parses and reports with no database. `npm run db:seed` imports into the database in `DIRECT_URL` (unpooled) in one transaction; it needs `SEED_OWNER_PIN` (6 digits, not all the same, not a straight sequence) only when the OWNER does not exist yet. `--force` deletes and re-imports locations, suppliers and products; it keeps the store, users and settings and fails (rolling back) if counts reference products. `--file <path>` overrides the CSV. The prod guard runs inside the seed; `--prod-confirm` additionally requires typing the prod endpoint ID at a terminal.
+- **Report.** Every run writes `data/seed/review-report.md` (gitignored) with a "Questions for Gabe" section.
+
 ---
 
 ## 7. Sprints
@@ -334,7 +343,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | Sprint             | Status      | Notes |
 | ------------------ | ----------- | ----- |
 | 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
-| 1 Schema and seed  | In progress | Task 1 (schema + init migration) done. |
+| 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod has no seed until Sprint 10. Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
 | 2 Auth core        | Not started |       |
 | 3 Geofence         | Not started |       |
 | 4 Admin            | Not started |       |
