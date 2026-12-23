@@ -14,9 +14,10 @@ export async function generateMetadata() {
 export default async function LoginPage() {
   if (await getOptionalUser()) redirect("/");
 
-  // Sprint 3 passes the geofence result here so staff names are hidden off-site.
-  const users = await listLoginUsers();
+  // Only Manager and Owner names are in the page. Staff names arrive from checkLocation() once the
+  // phone's location has been verified inside the fence, so they never appear in the HTML.
+  const leaders = await listLoginUsers({ includeStaff: false });
   const hasDevice = (await readDeviceId()) !== null;
 
-  return <LoginForm users={users} hasDevice={hasDevice} allowBrowserStaff={browserStaffLoginAllowed()} />;
+  return <LoginForm leaders={leaders} hasDevice={hasDevice} allowBrowserStaff={browserStaffLoginAllowed()} />;
 }

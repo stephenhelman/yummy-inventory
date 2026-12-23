@@ -30,6 +30,7 @@ const STEPS = ["1", "2", "3", "4", "5"] as const;
 /** Step-by-step "Add to Home Screen" for iPhone/iPad and Android. Shown on /install. */
 export function InstallInstructions() {
   const t = useTranslations("install");
+  const tc = useTranslations("common");
   const [platform, setPlatform] = useState<Platform>("ios");
   const [installed, setInstalled] = useState(false);
   const [promptEvent, setPromptEvent] = useState<InstallPromptEvent | null>(null);
@@ -101,6 +102,7 @@ export function InstallInstructions() {
 
       <p className={styles.note}>{t("signInNote")}</p>
       <p className={styles.note}>{t("newPhoneNote")}</p>
+      <p className={styles.note}>{tc("locationNotice")}</p>
     </div>
   );
 }

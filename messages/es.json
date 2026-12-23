@@ -1,7 +1,8 @@
 {
   "common": {
     "appName": "Inventario Yummy",
-    "language": "Idioma"
+    "language": "Idioma",
+    "locationNotice": "Esta app registra tu ubicación cuando inicias sesión y empiezas un conteo."
   },
   "home": {
     "comingSoon": "Próximamente",
@@ -34,6 +35,44 @@
       "title": "Instala la app para entrar",
       "body": "El personal usa la app de Yummy Inventory en la pantalla de inicio. Instálala y ábrela desde ahí.",
       "link": "Muéstrame cómo"
+    },
+    "geo": {
+      "checking": "Comprobando tu ubicación…",
+      "retry": "Intentar de nuevo",
+      "leadersBelow": "Los gerentes y el dueño pueden iniciar sesión abajo desde cualquier lugar.",
+      "outside": {
+        "title": "No estás en la tienda",
+        "body": "El personal solo puede iniciar sesión en la tienda, por eso aquí no se muestran los nombres del personal. Entra a la tienda y toca Intentar de nuevo."
+      },
+      "denied": {
+        "title": "La ubicación está desactivada",
+        "body": "El personal solo inicia sesión en la tienda, así que la app necesita tu ubicación. Actívala para esta app y toca Intentar de nuevo."
+      },
+      "unavailable": {
+        "title": "No pudimos encontrar tu ubicación",
+        "body": "Revisa que los Servicios de ubicación estén activados y que tengas señal; luego toca Intentar de nuevo. Si estás adentro, acércate a la puerta o a una ventana."
+      },
+      "poorAccuracy": {
+        "title": "No pudimos obtener una ubicación exacta",
+        "body": "No pudimos obtener una ubicación exacta. Acércate a la puerta o a una ventana y toca Intentar de nuevo. Revisa también que la Ubicación precisa esté activada."
+      },
+      "notConfigured": {
+        "title": "Aún no se ha configurado la ubicación de la tienda",
+        "body": "El dueño debe configurar la ubicación de la tienda antes de que el personal pueda iniciar sesión. Pregúntale al dueño."
+      },
+      "ios": {
+        "title": "Pasos en iPhone",
+        "step1": "Abre Ajustes, luego Privacidad y seguridad, luego Servicios de localización. Asegúrate de que estén activados.",
+        "step2": "Baja y toca Yummy Inventory (o Sitios web de Safari si usas el navegador).",
+        "step3": "Elige Al usar la app (o Preguntar la próxima vez) y activa Ubicación precisa.",
+        "step4": "Regresa a la app y toca Intentar de nuevo."
+      },
+      "android": {
+        "title": "Pasos en Android",
+        "step1": "Abre Ajustes, luego Ubicación, y asegúrate de que la Ubicación esté activada.",
+        "step2": "Abre Ajustes, Aplicaciones, Chrome, Permisos, Ubicación. Elige Permitir solo mientras se usa la app y activa Usar ubicación precisa.",
+        "step3": "Regresa a la app y toca Intentar de nuevo."
+      }
     }
   },
   "status": {

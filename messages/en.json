@@ -1,7 +1,8 @@
 {
   "common": {
     "appName": "Yummy Inventory",
-    "language": "Language"
+    "language": "Language",
+    "locationNotice": "This app records your location when you log in and start a count."
   },
   "home": {
     "comingSoon": "Coming soon",
@@ -34,6 +35,44 @@
       "title": "Install the app to sign in",
       "body": "Staff use the Yummy Inventory app on the Home Screen. Install it, then open it from your Home Screen.",
       "link": "Show me how"
+    },
+    "geo": {
+      "checking": "Checking your location…",
+      "retry": "Try again",
+      "leadersBelow": "Managers and the owner can sign in below from anywhere.",
+      "outside": {
+        "title": "You are not at the shop",
+        "body": "Staff can only sign in at the shop, so staff names are hidden here. Walk in and tap Try again."
+      },
+      "denied": {
+        "title": "Location is turned off",
+        "body": "Staff sign in only at the shop, so the app needs your location. Turn it on for this app, then tap Try again."
+      },
+      "unavailable": {
+        "title": "We could not find your location",
+        "body": "Check that Location Services is on and you have a signal, then tap Try again. Step near the door or a window if you are inside."
+      },
+      "poorAccuracy": {
+        "title": "We couldn’t get an exact location",
+        "body": "We couldn’t get an exact location. Step near the door or a window and tap Try again. Also make sure Precise Location is on."
+      },
+      "notConfigured": {
+        "title": "The shop location is not set yet",
+        "body": "The owner needs to set the shop location before staff can sign in. Ask the owner."
+      },
+      "ios": {
+        "title": "iPhone steps",
+        "step1": "Open Settings, then Privacy & Security, then Location Services. Make sure it is On.",
+        "step2": "Scroll down and tap Yummy Inventory (or Safari Websites if you are using the browser).",
+        "step3": "Choose While Using the App (or Ask Next Time), and turn on Precise Location.",
+        "step4": "Come back to the app and tap Try again."
+      },
+      "android": {
+        "title": "Android steps",
+        "step1": "Open Settings, then Location, and make sure Location is On.",
+        "step2": "Open Settings, Apps, Chrome, Permissions, Location. Choose Allow only while using the app, and turn on Use precise location.",
+        "step3": "Come back to the app and tap Try again."
+      }
     }
   },
   "status": {
