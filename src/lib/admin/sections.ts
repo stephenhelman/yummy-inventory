@@ -11,7 +11,7 @@ export interface AdminSection {
 export const ADMIN_SECTIONS: AdminSection[] = [
   { href: "/admin/review", key: "review", minRole: "MANAGER", enabled: true },
   { href: "/admin/products", key: "products", minRole: "MANAGER", enabled: true },
-  { href: "/admin/locations", key: "locations", minRole: "MANAGER", enabled: false },
-  { href: "/admin/suppliers", key: "suppliers", minRole: "MANAGER", enabled: false },
-  { href: "/admin/users", key: "users", minRole: "MANAGER", enabled: false },
+  { href: "/admin/locations", key: "locations", minRole: "MANAGER", enabled: true },
+  { href: "/admin/suppliers", key: "suppliers", minRole: "MANAGER", enabled: true },
+  { href: "/admin/users", key: "users", minRole: "MANAGER", enabled: true },
 ];

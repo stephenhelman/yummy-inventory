@@ -1,0 +1,26 @@
+.actions { display: grid; gap: var(--space-3); background: #fff; border: 2px solid #ead9c8; border-radius: var(--radius); padding: var(--space-3); }
+.actionsTitle { font-size: 1.125rem; margin: 0; color: var(--accent); }
+.block { display: grid; gap: 0.5rem; padding-top: var(--space-2); border-top: 1px solid #f0e4d4; }
+.block:first-of-type { border-top: 0; padding-top: 0; }
+.label { font-size: 1rem; font-weight: 700; margin: 0; }
+.lockNote { margin: 0; color: #991b1b; font-weight: 600; }
+.action, .danger {
+  min-height: 3rem; border-radius: var(--radius); font: inherit; font-weight: 700; padding: 0 1rem; cursor: pointer; touch-action: manipulation;
+  background: #fff; color: var(--accent); border: 2px solid var(--accent);
+}
+.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.action:disabled, .danger:disabled { opacity: 0.45; cursor: default; }
+.action:focus-visible, .danger:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+.ok, .bad { margin: 0; border-radius: var(--radius); padding: 0.5rem 0.75rem; font-weight: 600; }
+.ok { background: #dcfce7; color: #166534; }
+.bad { background: #fee2e2; color: #991b1b; }
+.devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.devices li { display: grid; gap: 0.125rem; background: #faf6f0; border-radius: var(--radius); padding: 0.5rem 0.75rem; }
+.deviceName { font-weight: 600; overflow-wrap: anywhere; }
+.deviceMeta { color: var(--muted); font-size: 0.875rem; }
+.confirm { display: grid; gap: 0.5rem; background: #fef2f2; border: 2px solid #fca5a5; border-radius: var(--radius); padding: var(--space-3); }
+.confirm p { margin: 0; font-weight: 600; }
+.confirmRow { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.meta { color: var(--muted); font-size: 0.9375rem; margin: 0; }
+.ownerOnly { font-size: 0.8125rem; color: var(--muted); }
+.pinPage { display: grid; gap: var(--space-3); max-width: 28rem; margin: 0 auto; width: 100%; }

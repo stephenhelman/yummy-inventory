@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth/guard";
 import { visibleNav } from "@/lib/auth/roles";
@@ -19,6 +20,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <div className={styles.who}>
           <span className={styles.name}>{user.name}</span>
           <span className={styles.role}>{t(`shell.roles.${user.role}`)}</span>
+          <Link href="/account/pin" className={styles.pinLink}>
+            {t("shell.changePin")}
+          </Link>
         </div>
         <div className={styles.tools}>
           <LanguageSwitch />

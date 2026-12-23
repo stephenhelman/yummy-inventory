@@ -127,7 +127,8 @@
       "STAFF": "Personal",
       "MANAGER": "Gerente",
       "OWNER": "Dueño"
-    }
+    },
+    "changePin": "Cambiar PIN"
   },
   "admin": {
     "title": "Admin",
@@ -188,7 +189,25 @@
       "PACK_SIZE_REQUIRED": "Indica cuántos vienen en una unidad de compra (tamaño del paquete).",
       "TARGET_REQUIRED": "Pon una meta mayor que 0.",
       "PRIMARY_SUPPLIER_REQUIRED": "Elige a quién se lo compras.",
-      "SUPPLIER_NOT_FOUND": "No se encontró ese proveedor."
+      "SUPPLIER_NOT_FOUND": "No se encontró ese proveedor.",
+      "NAME_TAKEN": "Ya existe algo con ese nombre.",
+      "KIND_INVALID": "Elige cómo les compras.",
+      "LOCATION_HAS_PRODUCTS": "Esta ubicación todavía tiene productos en uso. Muévelos o desactívalos primero.",
+      "SUPPLIER_IN_USE": "Hay productos en uso que le compran principalmente a este proveedor. Cambia su proveedor primero.",
+      "ROLE_INVALID": "Elige un rol.",
+      "LOCALE_INVALID": "Elige un idioma.",
+      "ROLE_NOT_ALLOWED": "Solo un Dueño puede cambiar roles.",
+      "SELF_PROTECTED": "No puedes hacer eso con tu propia cuenta.",
+      "LAST_OWNER": "Este es el último Dueño activo. Primero nombra a otro Dueño.",
+      "ROLE_CHANGE_NEEDS_PIN": "Este rol usa un PIN de otra longitud. Pon un PIN nuevo para él.",
+      "PIN_NOT_DIGITS": "Usa solo dígitos.",
+      "PIN_WRONG_LENGTH": "El PIN debe tener {digits} dígitos.",
+      "PIN_ALL_SAME": "No uses el mismo dígito todas las veces.",
+      "PIN_SEQUENCE": "No uses una secuencia como 1234 o 6543.",
+      "PIN_SAME_AS_OLD": "Elige un PIN distinto del actual.",
+      "PIN_MISMATCH": "Los dos PIN nuevos no coinciden.",
+      "CURRENT_PIN_WRONG": "Ese no es tu PIN actual.",
+      "ACCOUNT_LOCKED": "Demasiados PIN incorrectos. Intenta en 15 minutos, o pide a un gerente que te desbloquee."
     },
     "error": {
       "UNAUTHORIZED": "Se cerró tu sesión. Inicia sesión de nuevo.",
@@ -298,6 +317,122 @@
       "stillNeeded": "Falta esto antes de poder guardar:",
       "stillInReview": "Este producto sigue en la cola de revisión. Puedes guardarlo sin terminar aquí, o terminarlo en el modo de revisión.",
       "openInReview": "Terminarlo en el modo de revisión"
+    },
+    "places": {
+      "saved": "Guardado.",
+      "location": {
+        "metaTitle": "Ubicaciones",
+        "title": "Ubicaciones",
+        "add": "Agregar ubicación",
+        "orderHint": "Orden de la tienda: el orden en que el personal camina y cuenta. Usa las flechas para cambiarlo.",
+        "newTitle": "Ubicación nueva",
+        "editTitle": "Editar ubicación",
+        "back": "Ubicaciones",
+        "create": "Agregar ubicación",
+        "activeHint": "Una ubicación fuera de uso se oculta de los conteos. Antes, mueve o desactiva sus productos."
+      },
+      "supplier": {
+        "metaTitle": "Proveedores",
+        "title": "Proveedores",
+        "add": "Agregar proveedor",
+        "newTitle": "Proveedor nuevo",
+        "editTitle": "Editar proveedor",
+        "back": "Proveedores",
+        "create": "Agregar proveedor",
+        "kind": "Cómo les compras",
+        "notesHint": "Lo que el correo de pedidos debe recordar: teléfono, pedido mínimo, día de entrega.",
+        "activeHint": "Un proveedor fuera de uso se oculta en los formularios de productos. Antes, cambia los productos que le compran principalmente a él.",
+        "primaryCount": "Proveedor principal de {count, plural, one {# producto} other {# productos}}",
+        "alternateCount": "Respaldo de {count}",
+        "kindOption": {
+          "IN_STORE": {
+            "title": "En la tienda",
+            "text": "Alguien va a comprarlo a la tienda."
+          },
+          "ONLINE": {
+            "title": "En línea",
+            "text": "Se pide en un sitio web o app."
+          },
+          "DELIVERY": {
+            "title": "Entrega",
+            "text": "Ellos lo entregan en la tienda."
+          }
+        }
+      }
+    },
+    "users": {
+      "metaTitle": "Personas",
+      "title": "Personas",
+      "add": "Agregar persona",
+      "newTitle": "Persona nueva",
+      "editTitle": "Editar persona",
+      "back": "Personas",
+      "you": "Tú",
+      "ownerOnly": "Solo un Dueño puede cambiar a esta persona.",
+      "saved": "Guardado.",
+      "lockedChip": "Bloqueado {minutes} min",
+      "phoneCount": "{count, plural, =0 {sin teléfono} one {# teléfono} other {# teléfonos}}",
+      "lastSignIn": "último ingreso {date}",
+      "name": "Nombre",
+      "nameHint": "El nombre que el personal toca en la pantalla de ingreso.",
+      "role": "Rol",
+      "roleSelf": "No puedes cambiar tu propio rol.",
+      "roleOwnerOnly": "Solo un Dueño puede cambiar roles.",
+      "roleOption": {
+        "STAFF": {
+          "title": "Personal",
+          "text": "Cuenta el inventario. PIN de 4 dígitos. Un teléfono."
+        },
+        "MANAGER": {
+          "title": "Gerente",
+          "text": "Cuenta, revisa y administra al Personal. PIN de 6 dígitos. Hasta 3 teléfonos."
+        },
+        "OWNER": {
+          "title": "Dueño",
+          "text": "Todo, incluida la configuración de la tienda. PIN de 6 dígitos. Hasta 3 teléfonos."
+        }
+      },
+      "language": "Idioma",
+      "localeOption": {
+        "en": "English",
+        "es": "Español"
+      },
+      "pin": "PIN",
+      "pinForRole": "PIN nuevo para este rol",
+      "pinHint": "{digits} dígitos. No todos iguales y no una secuencia como 1234.",
+      "activeOn": "En uso",
+      "activeOff": "Fuera de uso",
+      "activeHint": "Quien está fuera de uso no puede ingresar, y se le cierra la sesión de inmediato.",
+      "activeSelf": "No puedes desactivarte a ti mismo.",
+      "create": "Agregar persona",
+      "actionsTitle": "Administrar a {name}",
+      "lockedFor": "Bloqueado por demasiados PIN incorrectos. Faltan unos {minutes} min.",
+      "unlock": "Desbloquear ahora",
+      "unlocked": "Desbloqueado.",
+      "setPin": "Poner un PIN nuevo",
+      "setPinHint": "Úsalo cuando {name} olvidó su PIN. {digits} dígitos. Se le cierra la sesión y usa el PIN nuevo la próxima vez.",
+      "setPinButton": "Poner PIN",
+      "pinSet": "PIN nuevo para {name}. Se le cerró la sesión.",
+      "phones": "{count, plural, =0 {Teléfonos} one {# teléfono} other {# teléfonos}}",
+      "noPhones": "Todavía no hay un teléfono con sesión en esta cuenta.",
+      "unnamedPhone": "Teléfono",
+      "deviceSeen": "Agregado {bound} · último uso {seen}",
+      "resetPhones": "Restablecer teléfonos",
+      "resetConfirm": "Esto cierra la sesión de {name} en todas partes y le permite usar un teléfono nuevo. ¿Continuar?",
+      "cancel": "Cancelar",
+      "resetYes": "Sí, restablecer",
+      "phonesReset": "Se restablecieron los teléfonos de {name}.",
+      "changeMyPin": "Cambiar mi PIN"
+    },
+    "pin": {
+      "title": "Cambiar mi PIN",
+      "back": "Inicio",
+      "intro": "Escribe tu PIN actual y elige un PIN nuevo de {digits} dígitos. Sigues con sesión en este teléfono; en los demás se cierra.",
+      "current": "PIN actual",
+      "new": "PIN nuevo",
+      "confirm": "PIN nuevo otra vez",
+      "save": "Cambiar PIN",
+      "changed": "Tu PIN fue cambiado."
     }
   }
 }

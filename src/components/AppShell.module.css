@@ -12,3 +12,4 @@
 .logoutButton { min-height: 44px; padding: 0 1rem; border-radius: 10px; border: 1px solid #c2410c; background: transparent; color: #c2410c; font-weight: 600; cursor: pointer; }
 .logoutButton:disabled { opacity: 0.6; }
 .logoutWarn { margin: 0; max-width: 16rem; font-size: 0.8rem; color: #b91c1c; text-align: right; }
+.pinLink { font-size: 0.8rem; color: #c2410c; text-decoration: underline; min-height: 1.5rem; display: inline-flex; align-items: center; }

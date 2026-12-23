@@ -127,7 +127,8 @@
       "STAFF": "Staff",
       "MANAGER": "Manager",
       "OWNER": "Owner"
-    }
+    },
+    "changePin": "Change PIN"
   },
   "admin": {
     "title": "Admin",
@@ -188,7 +189,25 @@
       "PACK_SIZE_REQUIRED": "Say how many are in one order unit (pack size).",
       "TARGET_REQUIRED": "Set a target above 0.",
       "PRIMARY_SUPPLIER_REQUIRED": "Pick who you buy this from.",
-      "SUPPLIER_NOT_FOUND": "That supplier could not be found."
+      "SUPPLIER_NOT_FOUND": "That supplier could not be found.",
+      "NAME_TAKEN": "Something with that name already exists.",
+      "KIND_INVALID": "Pick how you buy from them.",
+      "LOCATION_HAS_PRODUCTS": "This location still has products in use. Move them or switch them off first.",
+      "SUPPLIER_IN_USE": "Products in use still buy primarily from this supplier. Change their supplier first.",
+      "ROLE_INVALID": "Pick a role.",
+      "LOCALE_INVALID": "Pick a language.",
+      "ROLE_NOT_ALLOWED": "Only an Owner can change roles.",
+      "SELF_PROTECTED": "You can't do that to your own account.",
+      "LAST_OWNER": "This is the last active Owner. Make someone else an Owner first.",
+      "ROLE_CHANGE_NEEDS_PIN": "This role uses a different PIN length. Set a new PIN for it.",
+      "PIN_NOT_DIGITS": "Use digits only.",
+      "PIN_WRONG_LENGTH": "The PIN must be {digits} digits.",
+      "PIN_ALL_SAME": "Don't use the same digit every time.",
+      "PIN_SEQUENCE": "Don't use a run like 1234 or 6543.",
+      "PIN_SAME_AS_OLD": "Pick a PIN different from your current one.",
+      "PIN_MISMATCH": "The two new PINs don't match.",
+      "CURRENT_PIN_WRONG": "That isn't your current PIN.",
+      "ACCOUNT_LOCKED": "Too many wrong PINs. Try again in 15 minutes, or ask a manager to unlock you."
     },
     "error": {
       "UNAUTHORIZED": "Your session ended. Sign in again.",
@@ -298,6 +317,122 @@
       "stillNeeded": "Still needed before this can be saved:",
       "stillInReview": "This product is still in the review queue. You can save it unfinished here, or finish it in review mode.",
       "openInReview": "Finish it in review mode"
+    },
+    "places": {
+      "saved": "Saved.",
+      "location": {
+        "metaTitle": "Locations",
+        "title": "Locations",
+        "add": "Add location",
+        "orderHint": "Shop order: the order staff walk and count in. Use the arrows to change it.",
+        "newTitle": "New location",
+        "editTitle": "Edit location",
+        "back": "Locations",
+        "create": "Add location",
+        "activeHint": "A location not in use is hidden from counts. Move or switch off its products first."
+      },
+      "supplier": {
+        "metaTitle": "Suppliers",
+        "title": "Suppliers",
+        "add": "Add supplier",
+        "newTitle": "New supplier",
+        "editTitle": "Edit supplier",
+        "back": "Suppliers",
+        "create": "Add supplier",
+        "kind": "How you buy from them",
+        "notesHint": "Anything the order email should remember: phone, minimum order, delivery day.",
+        "activeHint": "A supplier not in use is hidden from the product forms. Products that buy primarily from it must be changed first.",
+        "primaryCount": "Main supplier for {count, plural, one {# product} other {# products}}",
+        "alternateCount": "Backup for {count}",
+        "kindOption": {
+          "IN_STORE": {
+            "title": "In store",
+            "text": "Someone goes to the shop to buy it."
+          },
+          "ONLINE": {
+            "title": "Online",
+            "text": "Ordered on a website or app."
+          },
+          "DELIVERY": {
+            "title": "Delivery",
+            "text": "They deliver to the shop."
+          }
+        }
+      }
+    },
+    "users": {
+      "metaTitle": "People",
+      "title": "People",
+      "add": "Add person",
+      "newTitle": "New person",
+      "editTitle": "Edit person",
+      "back": "People",
+      "you": "You",
+      "ownerOnly": "Only an Owner can change this person.",
+      "saved": "Saved.",
+      "lockedChip": "Locked {minutes} min",
+      "phoneCount": "{count, plural, =0 {no phone} one {# phone} other {# phones}}",
+      "lastSignIn": "last sign-in {date}",
+      "name": "Name",
+      "nameHint": "The name staff tap on the sign-in screen.",
+      "role": "Role",
+      "roleSelf": "You can't change your own role.",
+      "roleOwnerOnly": "Only an Owner can change roles.",
+      "roleOption": {
+        "STAFF": {
+          "title": "Staff",
+          "text": "Counts inventory. 4-digit PIN. One phone."
+        },
+        "MANAGER": {
+          "title": "Manager",
+          "text": "Counts, reviews and manages Staff. 6-digit PIN. Up to 3 phones."
+        },
+        "OWNER": {
+          "title": "Owner",
+          "text": "Everything, including store settings. 6-digit PIN. Up to 3 phones."
+        }
+      },
+      "language": "Language",
+      "localeOption": {
+        "en": "English",
+        "es": "Español"
+      },
+      "pin": "PIN",
+      "pinForRole": "New PIN for this role",
+      "pinHint": "{digits} digits. Not all the same digit and not a run like 1234.",
+      "activeOn": "In use",
+      "activeOff": "Not in use",
+      "activeHint": "Someone who is not in use cannot sign in, and is signed out right away.",
+      "activeSelf": "You can't switch yourself off.",
+      "create": "Add person",
+      "actionsTitle": "Manage {name}",
+      "lockedFor": "Locked after too many wrong PINs. About {minutes} min left.",
+      "unlock": "Unlock now",
+      "unlocked": "Unlocked.",
+      "setPin": "Set a new PIN",
+      "setPinHint": "Use this when {name} forgot their PIN. {digits} digits. They are signed out and use the new PIN next time.",
+      "setPinButton": "Set PIN",
+      "pinSet": "New PIN set for {name}. They were signed out.",
+      "phones": "{count, plural, =0 {Phones} one {# phone} other {# phones}}",
+      "noPhones": "No phone is signed in to this account yet.",
+      "unnamedPhone": "Phone",
+      "deviceSeen": "Added {bound} · last used {seen}",
+      "resetPhones": "Reset phones",
+      "resetConfirm": "This signs {name} out everywhere and lets them use a new phone. Continue?",
+      "cancel": "Cancel",
+      "resetYes": "Yes, reset",
+      "phonesReset": "{name}'s phones were reset.",
+      "changeMyPin": "Change my PIN"
+    },
+    "pin": {
+      "title": "Change my PIN",
+      "back": "Home",
+      "intro": "Enter your current PIN, then pick a new {digits}-digit PIN. You stay signed in on this phone; other phones are signed out.",
+      "current": "Current PIN",
+      "new": "New PIN",
+      "confirm": "New PIN again",
+      "save": "Change PIN",
+      "changed": "Your PIN was changed."
     }
   }
 }

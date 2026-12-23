@@ -60,10 +60,30 @@ export type IssueCode =
   | "COUNT_UNIT_REQUIRED"
   | "PACK_SIZE_REQUIRED"
   | "TARGET_REQUIRED"
-  | "PRIMARY_SUPPLIER_REQUIRED";
+  | "PRIMARY_SUPPLIER_REQUIRED"
+  // locations and suppliers (places.ts)
+  | "NAME_TAKEN"
+  | "KIND_INVALID"
+  | "LOCATION_HAS_PRODUCTS"
+  | "SUPPLIER_IN_USE"
+  // users and PINs (users.ts)
+  | "ROLE_INVALID"
+  | "LOCALE_INVALID"
+  | "ROLE_NOT_ALLOWED"
+  | "SELF_PROTECTED"
+  | "LAST_OWNER"
+  | "ROLE_CHANGE_NEEDS_PIN"
+  | "PIN_NOT_DIGITS"
+  | "PIN_WRONG_LENGTH"
+  | "PIN_ALL_SAME"
+  | "PIN_SEQUENCE"
+  | "PIN_SAME_AS_OLD"
+  | "PIN_MISMATCH"
+  | "CURRENT_PIN_WRONG"
+  | "ACCOUNT_LOCKED";
 
 export interface Issue {
-  field: keyof ProductInput;
+  field: keyof ProductInput | "kind" | "role" | "locale" | "pin" | "currentPin" | "newPin" | "confirmPin";
   code: IssueCode;
 }
 

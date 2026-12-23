@@ -13,6 +13,8 @@ import { ActionError, ConflictError, assertUpdated, parseVersion, runAdmin } fro
 import { ForbiddenError } from "../src/lib/auth/roles";
 import type { AuthUser } from "../src/lib/auth/guard";
 import type { AdminContext } from "../src/lib/admin/core";
+import { assignableRoles, parseUserInput, pinFormatIssues, pinLengthChanges } from "../src/lib/admin/user-rules";
+import { parseLocationInput, parseSupplierInput, slugify, uniqueSlug } from "../src/lib/admin/place-rules";
 
 const D = Prisma.Decimal;
 type Check = { name: string; fn: () => Promise<void> | void };
@@ -32,6 +34,10 @@ async function main() {
   const { db } = await import("../src/lib/db");
   const products = await import("../src/lib/admin/products");
   const { saveProductChanges, toFormState, loadReviewOrder, reviewPosition, resumeId, PRODUCT_INCLUDE, createProductRecord, moveProduct, loadProductList, blankFormState } = products;
+  const places = await import("../src/lib/admin/places");
+  const usersLib = await import("../src/lib/admin/users");
+  const { hashPin, verifyPinHash } = await import("../src/lib/auth/pin");
+  const { createSession } = await import("../src/lib/auth/session");
 
   // ---------- target <-> par ----------
   check("par: target x packSize, rounded to 3 decimals", () => {
@@ -253,6 +259,48 @@ async function main() {
       try { parseVersion(bad); } catch (e) { err = e instanceof ActionError && e.code === "INVALID"; }
       assert(err, `rejects ${String(bad)}`);
     }
+  });
+
+  check("places: slugs are lower-case words, made unique with -2, -3", () => {
+    eq(slugify("Back Hall Racks"), "back-hall-racks", "words");
+    eq(slugify("  Cámara Frí\u00e1  "), "camara-fria", "accents and spaces");
+    eq(slugify("***"), "", "nothing left");
+    eq(uniqueSlug("Freezer", ["freezer"]), "freezer-2", "taken");
+    eq(uniqueSlug("Freezer", ["freezer", "freezer-2"]), "freezer-3", "taken twice");
+    eq(uniqueSlug("***", []), "location", "falls back");
+  });
+
+  check("places: location and supplier input rules", () => {
+    const bad = parseLocationInput({ name: "   " });
+    assert(!bad.ok && bad.issues[0].code === "NAME_REQUIRED", "blank name");
+    const long = parseLocationInput({ name: "x".repeat(121) });
+    assert(!long.ok && long.issues[0].code === "NAME_TOO_LONG", "long name");
+    const good = parseLocationInput({ name: " Freezer ", nameEs: " ", active: true });
+    assert(good.ok && good.value.name === "Freezer" && good.value.nameEs === null, "trimmed, blank Spanish name is null");
+    const noKind = parseSupplierInput({ name: "A", kind: "TRUCK" });
+    assert(!noKind.ok && noKind.issues.some((i) => i.code === "KIND_INVALID"), "bad kind");
+    const ok = parseSupplierInput({ name: "Sysco", kind: "DELIVERY", notes: "" });
+    assert(ok.ok && ok.value.notes === null && ok.value.kind === "DELIVERY", "good supplier");
+  });
+
+  check("users: input rules, assignable roles and PIN format messages", () => {
+    const bad = parseUserInput({ name: " ", role: "BOSS", locale: "fr" });
+    assert(!bad.ok && bad.issues.map((i) => i.code).sort().join() === "LOCALE_INVALID,NAME_REQUIRED,ROLE_INVALID", "three problems at once");
+    const good = parseUserInput({ name: " Ana ", role: "STAFF", locale: "es", pin: "4821" });
+    assert(good.ok && good.value.name === "Ana" && good.value.pin === "4821" && good.value.active === true, "good input");
+    const noPin = parseUserInput({ name: "Ana", role: "STAFF", locale: "en", pin: "" });
+    assert(noPin.ok && noPin.value.pin === null, "blank pin is null");
+    eq(assignableRoles("OWNER").join(), "STAFF,MANAGER,OWNER", "owner hands out every role");
+    eq(assignableRoles("MANAGER").join(), "STAFF", "manager hands out STAFF only");
+    eq(assignableRoles("STAFF").length, 0, "staff hands out none");
+    eq(pinLengthChanges("STAFF", "MANAGER"), true, "4 -> 6 digits");
+    eq(pinLengthChanges("MANAGER", "OWNER"), false, "6 -> 6 digits");
+    eq(pinFormatIssues("1234", "STAFF", "pin")[0]?.code, "PIN_SEQUENCE", "sequence");
+    eq(pinFormatIssues("1111", "STAFF", "pin")[0]?.code, "PIN_ALL_SAME", "all the same");
+    eq(pinFormatIssues("12", "STAFF", "pin")[0]?.code, "PIN_WRONG_LENGTH", "short");
+    eq(pinFormatIssues("12ab", "STAFF", "pin")[0]?.code, "PIN_NOT_DIGITS", "letters");
+    eq(pinFormatIssues("7391", "MANAGER", "pin")[0]?.code, "PIN_WRONG_LENGTH", "a manager needs 6 digits");
+    eq(pinFormatIssues("7391", "STAFF", "pin").length, 0, "a good staff PIN");
   });
 
   // ---------- database: saving products, review, conflicts, moves ----------
@@ -605,6 +653,430 @@ async function main() {
     assert(groups.some((x) => x.locationName === "zz-adm-Off" && !x.locationActive), "inactive location still listed");
   });
 
+  check("db: Add location appends, makes a unique slug, refuses a name that is taken (any case) and writes an audit row", async () => {
+    const r = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Loc One", nameEs: "", active: true } });
+    const row = await db.location.findUniqueOrThrow({ where: { id: r.id } });
+    eq(row.slug, "zz-adm-loc-one", "slug");
+    assert(row.sortOrder > 9003, "appended after every other location");
+    const again = await expectCode(places.createLocationRecord(ownerCtx(), { form: { name: "ZZ-ADM-LOC ONE" } }), "INVALID", "same name, other case");
+    eq(((again as ActionError).issues ?? [])[0]?.code, "NAME_TAKEN", "says the name is taken");
+    const second = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Loc  One!" } });
+    eq((await db.location.findUniqueOrThrow({ where: { id: second.id } })).slug, "zz-adm-loc-one-2", "second slug gets -2");
+    await expectCode(places.createLocationRecord(ownerCtx(), { form: { name: "" } }), "INVALID", "blank name");
+    const [log] = await audits(r.id).then(() => db.auditLog.findMany({ where: { entityType: "Location", entityId: r.id } }));
+    eq(log.action, "location.create", "audit action");
+    const parallel = await Promise.all([1, 2, 3].map((n) => places.createLocationRecord(ownerCtx(), { form: { name: `zz-adm-Par ${n}` } }).then(() => "ok", () => "fail")));
+    eq(parallel.filter((x) => x === "ok").length, 3, "three adds at once all succeed");
+    const orders = (await db.location.findMany({ where: { name: { startsWith: "zz-adm-" } }, select: { sortOrder: true } })).map((l) => l.sortOrder);
+    eq(new Set(orders).size, orders.length, "no two test locations share a position");
+  });
+
+  check("db: renaming a location keeps its slug; no-op saves write nothing; a stale version is a CONFLICT", async () => {
+    const created = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Rename Me" } });
+    const row0 = await db.location.findUniqueOrThrow({ where: { id: created.id } });
+    const r1 = await places.updateLocationRecord(ownerCtx(), { locationId: created.id, version: row0.updatedAt.toISOString(), form: { name: "zz-adm-Renamed", nameEs: "Renombrada", active: true } });
+    assert(r1.changed, "changed");
+    const row1 = await db.location.findUniqueOrThrow({ where: { id: created.id } });
+    eq(row1.slug, row0.slug, "slug unchanged by a rename");
+    eq(row1.nameEs, "Renombrada", "Spanish name saved");
+    const r2 = await places.updateLocationRecord(ownerCtx(), { locationId: created.id, version: r1.version, form: { name: "zz-adm-Renamed", nameEs: "Renombrada", active: true } });
+    eq(r2.changed, false, "same values");
+    await expectCode(places.updateLocationRecord(ownerCtx(), { locationId: created.id, version: row0.updatedAt.toISOString(), form: { name: "zz-adm-Late" } }), "CONFLICT", "stale version");
+    await expectCode(places.updateLocationRecord(ownerCtx(), { locationId: created.id, version: r1.version, form: { name: "zz-adm-A" } }), "INVALID", "name of another location");
+    await expectCode(places.updateLocationRecord(ownerCtx(), { locationId: "nope", version: r1.version, form: { name: "x" } }), "NOT_FOUND", "unknown");
+    const logs = await db.auditLog.findMany({ where: { entityType: "Location", entityId: created.id }, orderBy: { createdAt: "asc" } });
+    eq(logs.map((l) => l.action).join(), "location.create,location.update", "one row per real change");
+    eq((logs[1].before as { name: string }).name, "zz-adm-Rename Me", "before");
+    eq((logs[1].after as { name: string }).name, "zz-adm-Renamed", "after");
+  });
+
+  check("db: a location with products in use cannot be switched off; once they are off it can, and back on", async () => {
+    const loc = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Busy" } });
+    const p = await mkProduct({ locationId: loc.id });
+    const form = (active: boolean) => ({ name: "zz-adm-Busy", nameEs: "", active });
+    let v = (await db.location.findUniqueOrThrow({ where: { id: loc.id } })).updatedAt.toISOString();
+    const err = await expectCode(places.updateLocationRecord(ownerCtx(), { locationId: loc.id, version: v, form: form(false) }), "INVALID", "products in use");
+    eq(((err as ActionError).issues ?? [])[0]?.code, "LOCATION_HAS_PRODUCTS", "says why");
+    eq((await db.location.findUniqueOrThrow({ where: { id: loc.id } })).active, true, "still on");
+    await db.product.update({ where: { id: p.id }, data: { active: false } });
+    const off = await places.updateLocationRecord(ownerCtx(), { locationId: loc.id, version: v, form: form(false) });
+    eq((await db.location.findUniqueOrThrow({ where: { id: loc.id } })).active, false, "switched off");
+    const on = await places.updateLocationRecord(ownerCtx(), { locationId: loc.id, version: off.version, form: form(true) });
+    eq((await db.location.findUniqueOrThrow({ where: { id: loc.id } })).active, true, "back on");
+    void on; void v;
+    const logs = await db.auditLog.findMany({ where: { entityType: "Location", entityId: loc.id }, orderBy: { createdAt: "asc" } });
+    eq(logs.map((l) => l.action).join(), "location.create,location.deactivate,location.update", "deactivation has its own audit action");
+  });
+
+  check("db: reordering locations swaps neighbours, stops at the ends, keeps positions unique and never bumps versions", async () => {
+    const l1 = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Order 1" } });
+    const l2 = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Order 2" } });
+    const l3 = await places.createLocationRecord(ownerCtx(), { form: { name: "zz-adm-Order 3" } });
+    const order = async () => (await db.location.findMany({ where: { id: { in: [l1.id, l2.id, l3.id] } }, orderBy: { sortOrder: "asc" }, select: { id: true } })).map((r) => r.id);
+    eq((await order()).join(), [l1.id, l2.id, l3.id].join(), "created in order");
+    const v0 = (await db.location.findUniqueOrThrow({ where: { id: l2.id } })).updatedAt.getTime();
+    eq((await places.moveLocationRecord(ownerCtx(), { locationId: l1.id, direction: "down" })).moved, true, "moved");
+    eq((await order()).join(), [l2.id, l1.id, l3.id].join(), "l1 went down one");
+    eq((await db.location.findUniqueOrThrow({ where: { id: l2.id } })).updatedAt.getTime(), v0, "no version bump");
+    await places.moveLocationRecord(ownerCtx(), { locationId: l1.id, direction: "up" });
+    eq((await order()).join(), [l1.id, l2.id, l3.id].join(), "and back");
+    const before = (await db.location.findMany({ select: { sortOrder: true } })).map((l) => l.sortOrder).sort((a, b) => a - b).join();
+    await Promise.all([places.moveLocationRecord(ownerCtx(), { locationId: l1.id, direction: "down" }), places.moveLocationRecord(ownerCtx(), { locationId: l2.id, direction: "down" }), places.moveLocationRecord(ownerCtx(), { locationId: l3.id, direction: "up" })]);
+    const after = (await db.location.findMany({ select: { sortOrder: true } })).map((l) => l.sortOrder).sort((a, b) => a - b).join();
+    eq(after, before, "same set of positions after concurrent moves (none lost or duplicated)");
+    const first = (await db.location.findFirstOrThrow({ where: { storeId: store.id }, orderBy: { sortOrder: "asc" } })).id;
+    eq((await places.moveLocationRecord(ownerCtx(), { locationId: first, direction: "up" })).moved, false, "the first location cannot go up");
+    await expectCode(places.moveLocationRecord(ownerCtx(), { locationId: l1.id, direction: "left" }), "INVALID", "bad direction");
+    await expectCode(places.moveLocationRecord(ownerCtx(), { locationId: "nope", direction: "up" }), "NOT_FOUND", "unknown");
+    const list = await places.loadLocationList(db, store.id);
+    assert(list.findIndex((x) => x.id === l1.id) < list.length, "listed");
+    eq(list[0].id, first, "list is in shop order");
+  });
+
+  check("db: suppliers - add, unique name (any case), kind, edit, audit", async () => {
+    const r = await places.createSupplierRecord(ownerCtx(), { form: { name: "zz-adm-Sup One", kind: "ONLINE", notes: "net 30", active: true } });
+    const row = await db.supplier.findUniqueOrThrow({ where: { id: r.id } });
+    eq(row.kind, "ONLINE", "kind");
+    eq(row.notes, "net 30", "notes");
+    const dup = await expectCode(places.createSupplierRecord(ownerCtx(), { form: { name: "ZZ-ADM-SUP ONE", kind: "ONLINE" } }), "INVALID", "same name other case");
+    eq(((dup as ActionError).issues ?? [])[0]?.code, "NAME_TAKEN", "name taken");
+    await expectCode(places.createSupplierRecord(ownerCtx(), { form: { name: "zz-adm-Sup Bad", kind: "TRUCK" } }), "INVALID", "bad kind");
+    const e1 = await places.updateSupplierRecord(ownerCtx(), { supplierId: r.id, version: r.version, form: { name: "zz-adm-Sup One", kind: "DELIVERY", notes: "", active: true } });
+    assert(e1.changed, "changed");
+    const after = await db.supplier.findUniqueOrThrow({ where: { id: r.id } });
+    eq(after.kind, "DELIVERY", "kind updated");
+    eq(after.notes, null, "blank notes become null");
+    const e2 = await places.updateSupplierRecord(ownerCtx(), { supplierId: r.id, version: e1.version, form: { name: "zz-adm-Sup One", kind: "DELIVERY", notes: "", active: true } });
+    eq(e2.changed, false, "no-op");
+    await expectCode(places.updateSupplierRecord(ownerCtx(), { supplierId: r.id, version: r.version, form: { name: "zz-adm-Sup One", kind: "ONLINE" } }), "CONFLICT", "stale");
+    const other = await places.createSupplierRecord(ownerCtx(), { form: { name: "zz-adm-Sup Two", kind: "IN_STORE" } });
+    await expectCode(places.updateSupplierRecord(ownerCtx(), { supplierId: other.id, version: other.version, form: { name: "zz-adm-sup one", kind: "IN_STORE" } }), "INVALID", "rename onto another");
+    const logs = await db.auditLog.findMany({ where: { entityType: "Supplier", entityId: r.id }, orderBy: { createdAt: "asc" } });
+    eq(logs.map((l) => l.action).join(), "supplier.create,supplier.update", "audit rows");
+    const list = await places.loadSupplierList(db, store.id);
+    assert(list.some((x) => x.id === r.id && x.kind === "DELIVERY"), "listed with its kind");
+  });
+
+  check("db: a supplier that active products buy primarily from cannot be switched off; alternates and inactive products do not block", async () => {
+    const sup = await places.createSupplierRecord(ownerCtx(), { form: { name: "zz-adm-Sup Busy", kind: "IN_STORE" } });
+    const prod = await mkProduct({ suppliers: [{ supplierId: sup.id, isPrimary: true }] });
+    const form = (active: boolean) => ({ name: "zz-adm-Sup Busy", kind: "IN_STORE", notes: "", active });
+    const err = await expectCode(places.updateSupplierRecord(ownerCtx(), { supplierId: sup.id, version: sup.version, form: form(false) }), "INVALID", "primary supplier of an active product");
+    eq(((err as ActionError).issues ?? [])[0]?.code, "SUPPLIER_IN_USE", "says why");
+    const listed = (await places.loadSupplierList(db, store.id)).find((x) => x.id === sup.id);
+    eq(listed?.primaryProducts, 1, "counted as primary for one product");
+    await db.productSupplier.update({ where: { productId_supplierId: { productId: prod.id, supplierId: sup.id } }, data: { isPrimary: false } });
+    const off = await places.updateSupplierRecord(ownerCtx(), { supplierId: sup.id, version: sup.version, form: form(false) });
+    eq((await db.supplier.findUniqueOrThrow({ where: { id: sup.id } })).active, false, "alternates do not block");
+    await db.productSupplier.update({ where: { productId_supplierId: { productId: prod.id, supplierId: sup.id } }, data: { isPrimary: true } });
+    await db.product.update({ where: { id: prod.id }, data: { active: false } });
+    const on = await places.updateSupplierRecord(ownerCtx(), { supplierId: sup.id, version: off.version, form: form(true) });
+    await places.updateSupplierRecord(ownerCtx(), { supplierId: sup.id, version: on.version, form: form(false) });
+    eq((await db.supplier.findUniqueOrThrow({ where: { id: sup.id } })).active, false, "an inactive product does not block");
+    const logs = await db.auditLog.findMany({ where: { entityType: "Supplier", entityId: sup.id }, orderBy: { createdAt: "asc" } });
+    eq(logs.map((l) => l.action).join(), "supplier.create,supplier.deactivate,supplier.update,supplier.deactivate", "audit actions");
+  });
+
+  check("db: STAFF is refused by the location and supplier actions", async () => {
+    const out = await runAdmin({ ...user("STAFF"), id: owner.id, storeId: store.id }, "MANAGER", (ctx, a: { form: unknown }) => places.createLocationRecord(ctx, a), { form: { name: "zz-adm-Hack" } }, db);
+    assert(!out.ok && out.code === "FORBIDDEN", "refused");
+    eq(await db.location.count({ where: { name: "zz-adm-Hack" } }), 0, "nothing written");
+  });
+
+  // ---- users: the accounts that ACT are persistent and inactive (audit rows point at them and cannot be deleted) ----
+  const STAFF_PIN = "7391";
+  const MGR_PIN = "739150";
+  const staffHash = await hashPin(STAFF_PIN);
+  const mgrHash = await hashPin(MGR_PIN);
+  const actorRow = async (tag: string, role: "STAFF" | "MANAGER" | "OWNER") => {
+    const name = `zz-adm-actor-${tag}`;
+    const data = { role, active: false, pinHash: role === "STAFF" ? staffHash : mgrHash, pinAttempts: 0, pinLockedUntil: null, pinLastFailedAt: null };
+    const found = await db.user.findFirst({ where: { storeId: store.id, name } });
+    const row = found ? await db.user.update({ where: { id: found.id }, data }) : await db.user.create({ data: { storeId: store.id, name, ...data } });
+    await db.session.deleteMany({ where: { userId: row.id } });
+    await db.device.deleteMany({ where: { userId: row.id } });
+    return row;
+  };
+  const actorOwner = await actorRow("owner", "OWNER");
+  const actorOwner2 = await actorRow("owner2", "OWNER");
+  const actorMgr = await actorRow("manager", "MANAGER");
+  const actorSelfMgr = await actorRow("self-manager", "MANAGER");
+  const actorSelfStaff = await actorRow("self-staff", "STAFF");
+  const ctxOf = (row: { id: string; role: "STAFF" | "MANAGER" | "OWNER" }, sessionId = "s-test"): AdminContext => ({
+    user: { ...user(row.role), id: row.id, storeId: store.id, sessionId },
+    actor: { id: row.id, storeId: store.id, role: row.role },
+    db,
+    now: new Date(),
+  });
+  let tseq = 0;
+  /** A target user that never acts (so it can be deleted again). */
+  const mkTarget = async (role: "STAFF" | "MANAGER" | "OWNER", over: Record<string, unknown> = {}) =>
+    db.user.create({ data: { storeId: store.id, name: `zz-adm-t-${stamp}-${tseq++}`, role, pinHash: role === "STAFF" ? staffHash : mgrHash, ...over } });
+  const addSession = async (userId: string, role: "STAFF" | "MANAGER" | "OWNER") => {
+    const device = await db.device.create({ data: { userId, deviceIdHash: `zz-adm-dev-${stamp}-${tseq++}` } });
+    const sess = await createSession(db, { userId, deviceId: device.id, role });
+    return { device, ...sess };
+  };
+  const userAudit = (id: string) => db.auditLog.findMany({ where: { entityType: "User", entityId: id }, orderBy: { createdAt: "asc" } });
+  const userForm = (over: Record<string, unknown> = {}) => ({ name: "", role: "STAFF", locale: "en", active: true, pin: "", ...over });
+  const forbidden = async (promise: Promise<unknown>, label: string) => {
+    try {
+      await promise;
+    } catch (e) {
+      if (e instanceof ForbiddenError) return;
+      throw new Error(`${label}: expected ForbiddenError, got ${String(e)}`);
+    }
+    throw new Error(`${label}: expected ForbiddenError, but it succeeded`);
+  };
+
+  check("db: adding a person hashes the PIN, never logs it, and follows who may add whom", async () => {
+    const name = `zz-adm-t-${stamp}-add`;
+    const r = await usersLib.createUserRecord(ctxOf(actorOwner), { form: userForm({ name, pin: STAFF_PIN, locale: "es" }) });
+    const row = await db.user.findUniqueOrThrow({ where: { id: r.id } });
+    assert(row.pinHash.startsWith("$2") && row.pinHash !== STAFF_PIN, "stored as a bcrypt hash");
+    assert(await verifyPinHash(STAFF_PIN, row.pinHash), "the PIN verifies");
+    eq(row.locale, "es", "language");
+    eq(row.active, true, "active");
+    const [log] = await userAudit(r.id);
+    eq(log.action, "user.create", "audit action");
+    const dump = JSON.stringify(log);
+    assert(!dump.includes(STAFF_PIN) && !dump.includes("$2") && !dump.includes("pinHash"), "the audit row holds no PIN or hash");
+    await expectCode(usersLib.createUserRecord(ctxOf(actorOwner), { form: userForm({ name: name.toUpperCase(), pin: STAFF_PIN }) }), "INVALID", "name taken any case");
+    for (const [pin, role, code] of [["1234", "STAFF", "PIN_SEQUENCE"], ["1111", "STAFF", "PIN_ALL_SAME"], ["12", "STAFF", "PIN_WRONG_LENGTH"], ["73915", "STAFF", "PIN_WRONG_LENGTH"], ["7391", "MANAGER", "PIN_WRONG_LENGTH"], ["", "STAFF", "PIN_WRONG_LENGTH"]] as const) {
+      const e = await expectCode(usersLib.createUserRecord(ctxOf(actorOwner), { form: userForm({ name: `zz-adm-t-${stamp}-bad`, role, pin }) }), "INVALID", `PIN ${pin}`);
+      eq(((e as ActionError).issues ?? [])[0]?.code, code, `PIN "${pin}" for ${role}`);
+    }
+    eq(await db.user.count({ where: { name: `zz-adm-t-${stamp}-bad` } }), 0, "nothing written for bad PINs");
+    const mgrAdds = await usersLib.createUserRecord(ctxOf(actorMgr), { form: userForm({ name: `zz-adm-t-${stamp}-bymgr`, pin: STAFF_PIN }) });
+    assert(!!mgrAdds.id, "a manager may add STAFF");
+    await forbidden(usersLib.createUserRecord(ctxOf(actorMgr), { form: userForm({ name: `zz-adm-t-${stamp}-m2`, role: "MANAGER", pin: MGR_PIN }) }), "manager adds a manager");
+    await forbidden(usersLib.createUserRecord(ctxOf(actorMgr), { form: userForm({ name: `zz-adm-t-${stamp}-o2`, role: "OWNER", pin: MGR_PIN }) }), "manager adds an owner");
+    eq(await db.user.count({ where: { name: { in: [`zz-adm-t-${stamp}-m2`, `zz-adm-t-${stamp}-o2`] } } }), 0, "refused adds wrote nothing");
+    const ownerAdds = await usersLib.createUserRecord(ctxOf(actorOwner), { form: userForm({ name: `zz-adm-t-${stamp}-mg`, role: "MANAGER", pin: MGR_PIN }) });
+    eq((await db.user.findUniqueOrThrow({ where: { id: ownerAdds.id } })).role, "MANAGER", "an owner may add a manager");
+  });
+
+  check("db: who may edit whom, renames, no-op and stale saves", async () => {
+    const staff = await mkTarget("STAFF");
+    const mgr = await mkTarget("MANAGER");
+    const own = await mkTarget("OWNER");
+    const ver = async (id: string) => (await db.user.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
+    const edit = async (ctx: AdminContext, id: string, over: Record<string, unknown>) => {
+      const row = await db.user.findUniqueOrThrow({ where: { id } });
+      return usersLib.updateUserRecord(ctx, { userId: id, version: await ver(id), form: userForm({ name: row.name, role: row.role, locale: row.locale, active: row.active, ...over }) });
+    };
+    const r = await edit(ctxOf(actorMgr), staff.id, { name: `zz-adm-t-${stamp}-renamed`, locale: "es" });
+    assert(r.changed, "a manager edits STAFF");
+    eq((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).locale, "es", "language saved");
+    eq((await edit(ctxOf(actorMgr), staff.id, {})).changed, false, "same values: no change");
+    await forbidden(edit(ctxOf(actorMgr), mgr.id, { locale: "es" }), "manager edits a manager");
+    await forbidden(edit(ctxOf(actorMgr), own.id, { locale: "es" }), "manager edits an owner");
+    assert((await edit(ctxOf(actorOwner), mgr.id, { locale: "es" })).changed, "an owner edits a manager");
+    const stale = await ver(staff.id);
+    await edit(ctxOf(actorOwner), staff.id, { locale: "en" });
+    await expectCode(usersLib.updateUserRecord(ctxOf(actorOwner), { userId: staff.id, version: stale, form: userForm({ name: "zz-adm-t-late", role: "STAFF" }) }), "CONFLICT", "stale version");
+    const taken = await expectCode(edit(ctxOf(actorOwner), staff.id, { name: mgr.name.toUpperCase() }), "INVALID", "name of someone else");
+    eq(((taken as ActionError).issues ?? [])[0]?.code, "NAME_TAKEN", "name taken");
+    await expectCode(usersLib.updateUserRecord(ctxOf(actorOwner), { userId: "nope", version: new Date().toISOString(), form: userForm({ name: "x" }) }), "NOT_FOUND", "unknown user");
+    const logs = await userAudit(staff.id);
+    eq(logs.map((l) => l.action).join(), "user.update,user.update", "one audit row per real change");
+    eq((logs[0].before as { locale: string }).locale, "en", "before");
+    eq((logs[0].after as { locale: string }).locale, "es", "after");
+  });
+
+  check("db: only an owner changes roles; a role change that changes PIN length needs a new PIN and signs the person out", async () => {
+    const staff = await mkTarget("STAFF");
+    const sess = await addSession(staff.id, "STAFF");
+    const ver = async () => (await db.user.findUniqueOrThrow({ where: { id: staff.id } })).updatedAt.toISOString();
+    const base = { name: staff.name, locale: "en", active: true };
+    const e1 = await expectCode(usersLib.updateUserRecord(ctxOf(actorMgr), { userId: staff.id, version: await ver(), form: userForm({ ...base, role: "MANAGER", pin: MGR_PIN }) }), "INVALID", "manager changes a role");
+    eq(((e1 as ActionError).issues ?? [])[0]?.code, "ROLE_NOT_ALLOWED", "owner only");
+    const e2 = await expectCode(usersLib.updateUserRecord(ctxOf(actorOwner), { userId: staff.id, version: await ver(), form: userForm({ ...base, role: "MANAGER" }) }), "INVALID", "no PIN");
+    eq(((e2 as ActionError).issues ?? [])[0]?.code, "ROLE_CHANGE_NEEDS_PIN", "needs a 6-digit PIN");
+    const e3 = await expectCode(usersLib.updateUserRecord(ctxOf(actorOwner), { userId: staff.id, version: await ver(), form: userForm({ ...base, role: "MANAGER", pin: "7391" }) }), "INVALID", "4-digit PIN for a manager");
+    eq(((e3 as ActionError).issues ?? [])[0]?.code, "PIN_WRONG_LENGTH", "wrong length");
+    eq((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).role, "STAFF", "refused changes wrote nothing");
+    await usersLib.updateUserRecord(ctxOf(actorOwner), { userId: staff.id, version: await ver(), form: userForm({ ...base, role: "MANAGER", pin: MGR_PIN }) });
+    const after = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
+    eq(after.role, "MANAGER", "role changed");
+    assert(await verifyPinHash(MGR_PIN, after.pinHash), "the new PIN works");
+    assert((await db.session.findUniqueOrThrow({ where: { id: sess.sessionId } })).revokedAt !== null, "session revoked");
+    assert((await db.device.findUniqueOrThrow({ where: { id: sess.device.id } })).revokedAt !== null, "phone binding revoked");
+    const [, log] = await userAudit(staff.id).then((l) => [null, l.at(-1)] as const);
+    eq(log?.action, "user.role.change", "audit action");
+    // 6 -> 6 digits needs no PIN, and a PIN sent anyway is ignored
+    await usersLib.updateUserRecord(ctxOf(actorOwner), { userId: staff.id, version: await ver(), form: userForm({ ...base, role: "OWNER", pin: "" }) });
+    eq((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).role, "OWNER", "manager -> owner without a new PIN");
+    assert(await verifyPinHash(MGR_PIN, (await db.user.findUniqueOrThrow({ where: { id: staff.id } })).pinHash), "PIN untouched");
+  });
+
+  check("db: nobody switches themselves off or changes their own role, and the last active owner stays", async () => {
+    await db.user.update({ where: { id: actorSelfMgr.id }, data: { active: true } }); // switched back off below
+    const selfCtx = ctxOf(actorSelfMgr);
+    const selfVer = async () => (await db.user.findUniqueOrThrow({ where: { id: actorSelfMgr.id } })).updatedAt.toISOString();
+    const own = { name: actorSelfMgr.name, locale: "en" };
+    const e1 = await expectCode(usersLib.updateUserRecord(selfCtx, { userId: actorSelfMgr.id, version: await selfVer(), form: userForm({ ...own, role: "MANAGER", active: false }) }), "INVALID", "deactivate self");
+    eq(((e1 as ActionError).issues ?? [])[0]?.code, "SELF_PROTECTED", "self protected");
+    eq((await db.user.findUniqueOrThrow({ where: { id: actorSelfMgr.id } })).active, true, "still active");
+    const ownerSelf = ctxOf(actorOwner);
+    const e2 = await expectCode(usersLib.updateUserRecord(ownerSelf, { userId: actorOwner.id, version: (await db.user.findUniqueOrThrow({ where: { id: actorOwner.id } })).updatedAt.toISOString(), form: userForm({ name: actorOwner.name, role: "MANAGER", pin: MGR_PIN }) }), "INVALID", "owner demotes self");
+    eq(((e2 as ActionError).issues ?? [])[0]?.code, "SELF_PROTECTED", "own role protected");
+    assert((await usersLib.updateUserRecord(selfCtx, { userId: actorSelfMgr.id, version: await selfVer(), form: userForm({ ...own, role: "MANAGER", locale: "es" }) })).changed, "your own name and language are yours to change");
+    await usersLib.updateUserRecord(selfCtx, { userId: actorSelfMgr.id, version: await selfVer(), form: userForm({ ...own, role: "MANAGER", locale: "en" }) });
+    await db.user.update({ where: { id: actorSelfMgr.id }, data: { active: false } });
+
+    // Last active owner: park Gabe for a moment so only `sole` is an active owner (restored in the finally).
+    const sole = await mkTarget("OWNER");
+    const parked = (await db.user.findMany({ where: { storeId: store.id, role: "OWNER", active: true, id: { not: sole.id } }, select: { id: true } })).map((u) => u.id);
+    await db.user.updateMany({ where: { id: { in: parked } }, data: { active: false } });
+    try {
+      const soleVer = async () => (await db.user.findUniqueOrThrow({ where: { id: sole.id } })).updatedAt.toISOString();
+      const a = await expectCode(usersLib.updateUserRecord(ctxOf(actorOwner2), { userId: sole.id, version: await soleVer(), form: userForm({ name: sole.name, role: "OWNER", active: false }) }), "INVALID", "deactivate the last owner");
+      eq(((a as ActionError).issues ?? [])[0]?.code, "LAST_OWNER", "last owner (deactivate)");
+      const b = await expectCode(usersLib.updateUserRecord(ctxOf(actorOwner2), { userId: sole.id, version: await soleVer(), form: userForm({ name: sole.name, role: "MANAGER", pin: MGR_PIN }) }), "INVALID", "demote the last owner");
+      eq(((b as ActionError).issues ?? [])[0]?.code, "LAST_OWNER", "last owner (demote)");
+      eq((await db.user.findUniqueOrThrow({ where: { id: sole.id } })).active, true, "still active");
+      await db.user.update({ where: { id: owner.id }, data: { active: true } });
+      assert((await usersLib.updateUserRecord(ctxOf(actorOwner2), { userId: sole.id, version: await soleVer(), form: userForm({ name: sole.name, role: "OWNER", active: false }) })).changed, "with another active owner it is allowed");
+    } finally {
+      await db.user.updateMany({ where: { id: { in: parked } }, data: { active: true } }); // exactly the ones parked above
+    }
+    eq((await db.user.findUniqueOrThrow({ where: { id: owner.id } })).active, true, "the real owner is active again");
+  });
+
+  check("db: deactivating signs a person out at once; reactivating brings them back; both are audited", async () => {
+    const staff = await mkTarget("STAFF");
+    const sess = await addSession(staff.id, "STAFF");
+    const ver = async () => (await db.user.findUniqueOrThrow({ where: { id: staff.id } })).updatedAt.toISOString();
+    const base = { name: staff.name, role: "STAFF", locale: "en" };
+    await usersLib.updateUserRecord(ctxOf(actorMgr), { userId: staff.id, version: await ver(), form: userForm({ ...base, active: false }) });
+    const off = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
+    eq(off.active, false, "inactive");
+    assert(off.deactivatedAt !== null, "deactivatedAt set");
+    assert((await db.session.findUniqueOrThrow({ where: { id: sess.sessionId } })).revokedAt !== null, "session revoked");
+    assert((await db.device.findUniqueOrThrow({ where: { id: sess.device.id } })).revokedAt === null, "the phone stays bound");
+    await usersLib.updateUserRecord(ctxOf(actorMgr), { userId: staff.id, version: await ver(), form: userForm({ ...base, active: true }) });
+    const on = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
+    eq(on.active, true, "active again");
+    eq(on.deactivatedAt, null, "deactivatedAt cleared");
+    eq((await userAudit(staff.id)).map((l) => l.action).join(), "user.deactivate,user.reactivate", "audit actions");
+  });
+
+  check("db: set a PIN for someone else - format by their role, signs them out, resets the lockout, never your own, never in the log", async () => {
+    const staff = await mkTarget("STAFF", { pinAttempts: 3, pinLockedUntil: new Date(Date.now() + 600_000), pinLastFailedAt: new Date() });
+    const sess = await addSession(staff.id, "STAFF");
+    const e = await expectCode(usersLib.setUserPinRecord(ctxOf(actorMgr), { userId: staff.id, pin: "739150" }), "INVALID", "6 digits for STAFF");
+    eq(((e as ActionError).issues ?? [])[0]?.code, "PIN_WRONG_LENGTH", "STAFF PINs are 4 digits");
+    await expectCode(usersLib.setUserPinRecord(ctxOf(actorMgr), { userId: staff.id, pin: "4321" }), "INVALID", "a run");
+    const r = await usersLib.setUserPinRecord(ctxOf(actorMgr), { userId: staff.id, pin: "5286" });
+    eq(r.sessionsRevoked, 1, "one session ended");
+    const row = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
+    assert(await verifyPinHash("5286", row.pinHash), "the new PIN works");
+    eq(row.pinAttempts, 0, "attempts reset");
+    eq(row.pinLockedUntil, null, "unlocked");
+    assert((await db.session.findUniqueOrThrow({ where: { id: sess.sessionId } })).revokedAt !== null, "signed out");
+    const dump = JSON.stringify(await userAudit(staff.id));
+    assert(!dump.includes("5286") && !dump.includes("$2"), "no PIN or hash in the audit log");
+    eq((await userAudit(staff.id)).at(-1)?.action, "user.pin.set", "audit action");
+    const own = await expectCode(usersLib.setUserPinRecord(ctxOf(actorMgr), { userId: actorMgr.id, pin: "739150" }), "INVALID", "your own PIN");
+    eq(((own as ActionError).issues ?? [])[0]?.code, "SELF_PROTECTED", "use Change my PIN");
+    const mgr = await mkTarget("MANAGER");
+    await forbidden(usersLib.setUserPinRecord(ctxOf(actorMgr), { userId: mgr.id, pin: "739150" }), "manager sets a manager's PIN");
+    assert((await usersLib.setUserPinRecord(ctxOf(actorOwner), { userId: mgr.id, pin: "528614" })).sessionsRevoked >= 0, "an owner may");
+    await expectCode(usersLib.setUserPinRecord(ctxOf(actorOwner), { userId: "nope", pin: "528614" }), "NOT_FOUND", "unknown");
+  });
+
+  check("db: unlock and reset phones follow the same rules, and you cannot reset your own phones", async () => {
+    const staff = await mkTarget("STAFF", { pinAttempts: 4, pinLockedUntil: new Date(Date.now() + 600_000) });
+    await usersLib.unlockUserRecord(ctxOf(actorMgr), { userId: staff.id });
+    const row = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
+    assert(row.pinLockedUntil === null && row.pinAttempts === 0, "unlocked");
+    const mgr = await mkTarget("MANAGER", { pinLockedUntil: new Date(Date.now() + 600_000) });
+    await forbidden(usersLib.unlockUserRecord(ctxOf(actorMgr), { userId: mgr.id }), "manager unlocks a manager");
+    await usersLib.unlockUserRecord(ctxOf(actorOwner), { userId: mgr.id });
+    const sess = await addSession(staff.id, "STAFF");
+    const r = await usersLib.resetPhonesRecord(ctxOf(actorMgr), { userId: staff.id });
+    eq(r.devicesRevoked, 1, "phone released");
+    eq(r.sessionsRevoked, 1, "signed out");
+    assert((await db.device.findUniqueOrThrow({ where: { id: sess.device.id } })).revokedAt !== null, "device revoked");
+    await forbidden(usersLib.resetPhonesRecord(ctxOf(actorMgr), { userId: mgr.id }), "manager resets a manager");
+    const self = await expectCode(usersLib.resetPhonesRecord(ctxOf(actorMgr), { userId: actorMgr.id }), "INVALID", "reset own phones");
+    eq(((self as ActionError).issues ?? [])[0]?.code, "SELF_PROTECTED", "own phones protected");
+    eq((await userAudit(staff.id)).map((l) => l.action).join(), "user.unlock,device.reset", "audit rows");
+    const detail = await usersLib.loadUserDetail(db, store.id, staff.id);
+    eq(detail?.devices.length, 0, "no live phones listed after a reset");
+  });
+
+  check("db: Change my PIN checks the current PIN first, counts wrong ones toward the lockout, and keeps this session", async () => {
+    const mine = actorSelfStaff;
+    await db.user.update({ where: { id: mine.id }, data: { active: true } }); // an inactive account cannot change its PIN; switched off again below
+    const here = await addSession(mine.id, "STAFF");
+    const other = await addSession(mine.id, "STAFF");
+    // createSession revokes older sessions on the SAME device only; these are on different devices
+    const ctx = ctxOf({ id: mine.id, role: "STAFF" }, here.sessionId);
+    const issue = async (a: { currentPin: string; newPin: string; confirmPin: string }) => {
+      const e = await expectCode(usersLib.changeMyPinRecord(ctx, a), "INVALID", JSON.stringify(a));
+      return ((e as ActionError).issues ?? []).map((i) => i.code).join();
+    };
+    const attempts = async () => (await db.user.findUniqueOrThrow({ where: { id: mine.id } })).pinAttempts;
+    // format problems never reach the lockout counter
+    eq(await issue({ currentPin: STAFF_PIN, newPin: "1234", confirmPin: "1234" }), "PIN_SEQUENCE", "a run");
+    eq(await issue({ currentPin: STAFF_PIN, newPin: "5286", confirmPin: "5287" }), "PIN_MISMATCH", "mismatch");
+    eq(await issue({ currentPin: STAFF_PIN, newPin: STAFF_PIN, confirmPin: STAFF_PIN }), "PIN_SAME_AS_OLD", "same as old");
+    eq(await issue({ currentPin: "", newPin: "5286", confirmPin: "5286" }), "CURRENT_PIN_WRONG", "no current PIN");
+    eq(await attempts(), 0, "format mistakes did not count");
+    // a wrong current PIN counts
+    eq(await issue({ currentPin: "0000", newPin: "5286", confirmPin: "5286" }), "CURRENT_PIN_WRONG", "wrong current");
+    eq(await attempts(), 1, "one wrong attempt counted");
+    for (let i = 0; i < 3; i += 1) await issue({ currentPin: "0000", newPin: "5286", confirmPin: "5286" });
+    eq(await issue({ currentPin: "0000", newPin: "5286", confirmPin: "5286" }), "ACCOUNT_LOCKED", "the 5th wrong PIN locks the account");
+    eq(await issue({ currentPin: STAFF_PIN, newPin: "5286", confirmPin: "5286" }), "ACCOUNT_LOCKED", "even the right PIN is refused while locked");
+    assert((await db.user.findUniqueOrThrow({ where: { id: mine.id } })).pinLockedUntil !== null, "locked in the database");
+    assert(await verifyPinHash(STAFF_PIN, (await db.user.findUniqueOrThrow({ where: { id: mine.id } })).pinHash), "PIN unchanged by refused attempts");
+    // unlock, then the real change
+    await usersLib.unlockUserRecord(ctxOf(actorMgr), { userId: mine.id });
+    const r = await usersLib.changeMyPinRecord(ctx, { currentPin: STAFF_PIN, newPin: "5286", confirmPin: "5286" });
+    eq(r.sessionsRevoked, 1, "the other phone's session ended");
+    const row = await db.user.findUniqueOrThrow({ where: { id: mine.id } });
+    assert(await verifyPinHash("5286", row.pinHash), "new PIN works");
+    assert(!(await verifyPinHash(STAFF_PIN, row.pinHash)), "old PIN no longer works");
+    eq(row.pinAttempts, 0, "counters reset");
+    assert((await db.session.findUniqueOrThrow({ where: { id: here.sessionId } })).revokedAt === null, "this session stays");
+    assert((await db.session.findUniqueOrThrow({ where: { id: other.sessionId } })).revokedAt !== null, "the other session is out");
+    const dump = JSON.stringify(await userAudit(mine.id));
+    assert(!dump.includes("5286") && !dump.includes(STAFF_PIN) && !dump.includes("$2"), "no PIN or hash in the audit log");
+    eq((await userAudit(mine.id)).at(-1)?.action, "user.pin.change", "audit action");
+    // a manager needs 6 digits for the same function
+    const mgrCtx = ctxOf({ id: actorSelfMgr.id, role: "MANAGER" }, "s-x");
+    const e = await expectCode(usersLib.changeMyPinRecord(mgrCtx, { currentPin: MGR_PIN, newPin: "5286", confirmPin: "5286" }), "INVALID", "4 digits for a manager");
+    eq(((e as ActionError).issues ?? [])[0]?.code, "PIN_WRONG_LENGTH", "6 digits for managers");
+    // reset the persistent test account for the next run
+    await db.user.update({ where: { id: mine.id }, data: { pinHash: staffHash, pinAttempts: 0, pinLockedUntil: null, pinLastFailedAt: null, active: false } });
+  });
+
+  check("db: the people list shows locks, phones and last sign-in, and STAFF are refused by every users action", async () => {
+    const staff = await mkTarget("STAFF", { pinLockedUntil: new Date(Date.now() + 5 * 60_000) });
+    await addSession(staff.id, "STAFF");
+    const list = await usersLib.loadUserList(db, store.id);
+    const me = list.find((u) => u.id === staff.id);
+    assert(!!me && me.locked && me.lockedMinutes >= 1 && me.lockedMinutes <= 5, "locked with minutes left");
+    eq(me?.phones, 1, "one phone");
+    assert(me?.lastSignIn !== null, "last sign-in");
+    const first = list.find((u) => u.active);
+    eq(first?.role, "OWNER", "active owners are listed first");
+    const as = (fn: (ctx: AdminContext) => Promise<unknown>) => runAdmin({ ...user("STAFF"), id: owner.id, storeId: store.id }, "MANAGER", (ctx) => fn(ctx), undefined, db);
+    for (const [label, fn] of [
+      ["create", (c: AdminContext) => usersLib.createUserRecord(c, { form: userForm({ name: "zz-adm-hack", pin: STAFF_PIN }) })],
+      ["setPin", (c: AdminContext) => usersLib.setUserPinRecord(c, { userId: staff.id, pin: "5286" })],
+      ["unlock", (c: AdminContext) => usersLib.unlockUserRecord(c, { userId: staff.id })],
+      ["reset", (c: AdminContext) => usersLib.resetPhonesRecord(c, { userId: staff.id })],
+    ] as const) {
+      const out = await as(fn);
+      assert(!out.ok && out.code === "FORBIDDEN", `${label} refused for STAFF`);
+    }
+    eq(await db.user.count({ where: { name: "zz-adm-hack" } }), 0, "nothing written");
+  });
+
   // ---------- run ----------
   let failed = 0;
   try {
@@ -620,10 +1092,19 @@ async function main() {
     }
   } finally {
     // Remove everything the run created (audit rows stay: append-only).
-    const locationIds = [locA.id, locB.id, locOff.id];
-    await db.product.deleteMany({ where: { locationId: { in: locationIds } } }); // product suppliers cascade
-    await db.location.deleteMany({ where: { id: { in: locationIds } } });
+    await db.product.deleteMany({ where: { location: { name: { startsWith: "zz-adm-" } } } }); // product suppliers cascade
+    await db.location.deleteMany({ where: { name: { startsWith: "zz-adm-" } } });
     await db.supplier.deleteMany({ where: { name: { startsWith: "zz-adm-" } } });
+    // Throwaway people (never an actor, so nothing in the audit log points at them). The persistent inactive
+    // "zz-adm-actor-*" accounts stay: audit rows reference them.
+    const gone = await db.user.findMany({ where: { storeId: store.id, name: { startsWith: "zz-adm-t-" } }, select: { id: true } });
+    const goneIds = gone.map((u) => u.id);
+    await db.session.deleteMany({ where: { userId: { in: goneIds } } });
+    await db.device.deleteMany({ where: { userId: { in: goneIds } } });
+    await db.authAttempt.deleteMany({ where: { userId: { in: goneIds } } });
+    await db.user.deleteMany({ where: { id: { in: goneIds } } });
+    await db.user.update({ where: { id: owner.id }, data: { active: true } }); // belt and braces: the real owner is never left parked
+    await db.user.updateMany({ where: { storeId: store.id, name: { startsWith: "zz-adm-actor-" } }, data: { active: false } }); // never on the sign-in screen
     await db.$disconnect();
   }
   console.log(failed === 0 ? `\ncheck:admin passed (${checks.length} checks).` : `\ncheck:admin FAILED (${failed} of ${checks.length}).`);
