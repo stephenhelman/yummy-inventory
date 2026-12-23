@@ -207,7 +207,17 @@
       "PIN_SAME_AS_OLD": "Pick a PIN different from your current one.",
       "PIN_MISMATCH": "The two new PINs don't match.",
       "CURRENT_PIN_WRONG": "That isn't your current PIN.",
-      "ACCOUNT_LOCKED": "Too many wrong PINs. Try again in 15 minutes, or ask a manager to unlock you."
+      "ACCOUNT_LOCKED": "Too many wrong PINs. Try again in 15 minutes, or ask a manager to unlock you.",
+      "LAT_INVALID": "Enter a latitude between -90 and 90.",
+      "LNG_INVALID": "Enter a longitude between -180 and 180.",
+      "RADIUS_INVALID": "Enter a whole number of meters from 25 to 1000.",
+      "ACCURACY_TOO_POOR": "That reading isn't exact enough (it has to be within 100 meters). Step near a door or a window and try again.",
+      "READING_STALE": "That reading is too old. Tap “Use my current location” again.",
+      "SCHEDULE_INVALID": "Pick a valid day and time.",
+      "EMAIL_INVALID": "One of the email addresses doesn't look right.",
+      "TOO_MANY_RECIPIENTS": "Up to 10 email addresses.",
+      "RECIPIENTS_REQUIRED": "Add at least one email address before turning the report on.",
+      "SETTING_INVALID": "That setting isn't valid."
     },
     "error": {
       "UNAUTHORIZED": "Your session ended. Sign in again.",
@@ -434,5 +444,102 @@
       "save": "Change PIN",
       "changed": "Your PIN was changed."
     }
+  },
+  "settings": {
+    "title": "Settings",
+    "back": "← Settings",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "save": "Save",
+    "reload": "Reload",
+    "signIn": "Sign in",
+    "store": {
+      "title": "Store",
+      "timezone": "Time zone",
+      "timezoneNow": "{zone} · it is {time} there now",
+      "timezoneHint": "Staff are signed out at 4:00 AM in this time zone. It can't be changed here.",
+      "showPar": "Show the target to staff",
+      "showParOn": "On: staff see the target while counting.",
+      "showParOff": "Off: staff only count. They don't see the target."
+    },
+    "cards": {
+      "location": {
+        "title": "Store location",
+        "text": "Where the shop is. Staff can only sign in and count here."
+      },
+      "reports": {
+        "title": "Weekly report",
+        "text": "Which day, what time and who gets the email."
+      },
+      "qr": {
+        "title": "Staff setup sheet",
+        "text": "One QR code to print. Staff scan it to install the app."
+      },
+      "locationSet": "Saved",
+      "locationNotSet": "Not set",
+      "reportOn": "On",
+      "reportOff": "Off"
+    },
+    "location": {
+      "title": "Store location",
+      "saved": "Saved location",
+      "none": "No location saved yet. Until you save one, staff can't sign in or count.",
+      "current": "{lat}, {lng} · {radius} m",
+      "stand": "Stand in the middle of the shop, then tap the button. Stay outside the walk-in: the metal blocks the signal.",
+      "use": "Use my current location",
+      "locating": "Finding your location…",
+      "tryAgain": "Try again",
+      "reading": "Reading taken just now. Accuracy about {meters} m.",
+      "readingPoor": "We couldn't get an exact location (about {meters} m, it needs to be within 100 m). Step near a door or a window and tap Try again.",
+      "denied": "Location is turned off for this app. Turn it on, then tap Try again.",
+      "unavailable": "We couldn't find your location. Check that Location Services is on, step near a window and tap Try again.",
+      "timeout": "It took too long to get a location. Step near a window and tap Try again.",
+      "manual": "Or type the coordinates",
+      "manualHint": "For example 31.7619 and -106.4850. Typing them skips the accuracy check.",
+      "lat": "Latitude",
+      "lng": "Longitude",
+      "radius": "Radius (meters)",
+      "radiusHint": "From 25 to 1000. Staff must be this close to the point. 150 is a good start for one building.",
+      "help": "How to turn location on",
+      "save": "Save location"
+    },
+    "reports": {
+      "title": "Weekly report",
+      "note": "These are saved for later. The weekly email itself starts in a later update, so nothing is sent yet.",
+      "active": "Send the weekly report",
+      "activeOn": "On: it will be sent on the day and time below.",
+      "activeOff": "Off: nothing will be sent.",
+      "day": "Day",
+      "hour": "Hour",
+      "minute": "Minutes",
+      "zone": "Times are in store time ({zone}).",
+      "recipients": "Who gets it",
+      "recipientsHint": "One email address per line. Up to {max}.",
+      "days": {
+        "0": "Sunday",
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday"
+      },
+      "save": "Save"
+    },
+    "qr": {
+      "title": "Staff setup sheet",
+      "intro": "Print this page and hang it where staff will see it. Staff scan the code with their phone camera and follow the steps. An installed app can't be opened from a QR code, so this one code is for setting up a new phone.",
+      "address": "The code opens:",
+      "print": "Print this sheet",
+      "previewWarn": "This code points to {address}, which is not the live app. Don't print it. Open Settings on the live site and print from there.",
+      "noOrigin": "We couldn't work out this site's address, so there is no code to show."
+    }
+  },
+  "qrSheet": {
+    "title": "Yummy Inventory — staff setup",
+    "scan": "Scan this code with your phone's camera.",
+    "step1": "Open the link it shows.",
+    "step2": "Follow the steps to add the app to your Home Screen.",
+    "step3": "Open Yummy Inventory from your Home Screen and sign in there."
   }
 }

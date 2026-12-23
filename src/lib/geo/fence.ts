@@ -4,6 +4,9 @@
 
 /** A reading with accuracy worse than this is not trusted to place anyone (iOS "approximate", Android coarse, IP-based). */
 export const MAX_ACCURACY_METERS = 100;
+/** The Owner's store radius, in meters (updateStoreGeo and the settings screen). */
+export const MIN_RADIUS_METERS = 25;
+export const MAX_RADIUS_METERS = 1000;
 /** A fix older than this (by the phone's own timestamp) is refused. Generous: phone clocks drift. */
 export const MAX_READING_AGE_MS = 2 * 60 * 1000;
 /** A fix stamped further in the future than this is refused. */

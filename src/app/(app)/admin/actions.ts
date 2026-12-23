@@ -17,6 +17,7 @@ import {
   unlockUserRecord,
   updateUserRecord,
 } from "@/lib/admin/users";
+import { updateGeoRecord, updateReportSettingsRecord, updateStoreOptionsRecord } from "@/lib/admin/settings";
 import type { ActionResult } from "@/lib/admin/action";
 
 // Thin server-action wrappers. Everything that matters (role check, validation, conflict check, audit row)
@@ -104,4 +105,23 @@ export async function resetPhones(input: { userId: string }): Promise<ActionResu
 }
 export async function changeMyPin(input: { currentPin: string; newPin: string; confirmPin: string }): Promise<ActionResult<{ sessionsRevoked: number }>> {
   return doChangeMyPin({ currentPin: input?.currentPin, newPin: input?.newPin, confirmPin: input?.confirmPin });
+}
+
+// ---------- store settings (Owner only) ----------
+
+const doStoreOptions = adminAction("OWNER", async (ctx, a: { version: unknown; form: unknown }) => updateStoreOptionsRecord(ctx, a));
+const doGeo = adminAction("OWNER", async (ctx, a: { version: unknown; form: unknown }) => updateGeoRecord(ctx, a));
+const doReports = adminAction("OWNER", async (ctx, a: { version: unknown; form: unknown }) => updateReportSettingsRecord(ctx, a));
+
+export async function saveStoreOptions(input: { version: string; form: unknown }): Promise<ActionResult<{ version: string; changed: boolean }>> {
+  return doStoreOptions({ version: input?.version, form: input?.form });
+}
+
+/** Save the shop's location and radius (the accuracy cap is enforced on the server, not just on the screen). */
+export async function saveStoreGeo(input: { version: string; form: unknown }): Promise<ActionResult<{ version: string }>> {
+  return doGeo({ version: input?.version, form: input?.form });
+}
+
+export async function saveReportSettings(input: { version: string; form: unknown }): Promise<ActionResult<{ version: string; changed: boolean }>> {
+  return doReports({ version: input?.version, form: input?.form });
 }

@@ -15,6 +15,9 @@ import type { AuthUser } from "../src/lib/auth/guard";
 import type { AdminContext } from "../src/lib/admin/core";
 import { assignableRoles, parseUserInput, pinFormatIssues, pinLengthChanges } from "../src/lib/admin/user-rules";
 import { parseLocationInput, parseSupplierInput, slugify, uniqueSlug } from "../src/lib/admin/place-rules";
+import { MAX_RECIPIENTS, parseCoordinate, parseGeoForm, parseRecipients, parseReportForm, parseStoreOptions } from "../src/lib/admin/settings-rules";
+import { QR_SHEET_TEXT } from "../src/lib/admin/qr-sheet-text";
+import { installUrl, isProductionDeploy, originFromHeaders, qrSvg } from "../src/lib/admin/qr";
 
 const D = Prisma.Decimal;
 type Check = { name: string; fn: () => Promise<void> | void };
@@ -1077,6 +1080,180 @@ async function main() {
     eq(await db.user.count({ where: { name: "zz-adm-hack" } }), 0, "nothing written");
   });
 
+  // ---------- store settings (Owner only) ----------
+  const settingsLib = await import("../src/lib/admin/settings");
+  const storeBackup = await db.store.findUniqueOrThrow({ where: { id: store.id } });
+  const reportsBackup = await db.reportSettings.findUnique({ where: { storeId: store.id } });
+  const geoForm = (over: Record<string, unknown> = {}) => ({ lat: "31.7619", lng: "-106.485", radius: "150", source: "typed", accuracy: "", readingAt: "", ...over });
+  const device = (accuracy: number, ageMs = 0) => geoForm({ source: "device", accuracy: String(accuracy), readingAt: String(Date.now() - ageMs) });
+  const reportForm = (over: Record<string, unknown> = {}) => ({ active: false, sendDay: "0", sendHour: "20", sendMinute: "0", recipients: "", ...over });
+  const asOwner = <T>(fn: (ctx: AdminContext, a: { version: unknown; form: unknown }) => Promise<T>, args: { version: unknown; form: unknown }, role: "OWNER" | "MANAGER" | "STAFF" = "OWNER") =>
+    runAdmin({ ...user(role), id: owner.id, storeId: store.id }, "OWNER", (ctx, a: { version: unknown; form: unknown }) => fn(ctx, a), args, db);
+  const storeVersion = async () => (await db.store.findUniqueOrThrow({ where: { id: store.id } })).updatedAt.toISOString();
+
+  check("settings: coordinates accept dots and commas, trim, and refuse nonsense", () => {
+    eq(parseCoordinate(" 31.7619 ", 90), 31.7619, "plain");
+    eq(parseCoordinate("31,7619", 90), 31.7619, "comma decimal");
+    eq(parseCoordinate("-106.4850", 180), -106.485, "negative");
+    eq(parseCoordinate("91", 90), null, "latitude over 90");
+    eq(parseCoordinate("-180.5", 180), null, "longitude under -180");
+    eq(parseCoordinate("31.7.6", 90), null, "two dots");
+    eq(parseCoordinate("", 90), null, "empty");
+    eq(parseCoordinate("1e2", 90), null, "exponent");
+    eq(parseCoordinate(31.7, 90), null, "not a string");
+  });
+  check("settings: the radius must be a whole number from 25 to 1000", () => {
+    for (const [radius, okay] of [["25", true], ["1000", true], ["150", true], ["24", false], ["1001", false], ["150.5", false], ["", false], ["-5", false], ["abc", false]] as const) {
+      const r = parseGeoForm(geoForm({ radius }));
+      eq(r.ok, okay, `radius "${radius}"`);
+      if (!r.ok) assert(r.issues.some((i) => i.field === "radius" && i.code === "RADIUS_INVALID"), "radius issue");
+    }
+    const bad = parseGeoForm(geoForm({ lat: "99", lng: "x" }));
+    assert(!bad.ok && bad.issues.some((i) => i.code === "LAT_INVALID") && bad.issues.some((i) => i.code === "LNG_INVALID"), "lat and lng both flagged");
+  });
+  check("settings: a device reading must be accurate (100 m or better) and fresh; a typed one has no accuracy to check", () => {
+    const typed = parseGeoForm(geoForm());
+    assert(typed.ok && typed.value.accuracyMeters === undefined, "typed values carry no accuracy");
+    const at100 = parseGeoForm(device(100));
+    assert(at100.ok && at100.value.accuracyMeters === 100, "exactly 100 m is accepted");
+    for (const [label, form] of [["100.5 m", device(100.5)], ["500 m", device(500)], ["no accuracy", geoForm({ source: "device", accuracy: "", readingAt: String(Date.now()) })], ["negative", device(-1)]] as const) {
+      const r = parseGeoForm(form);
+      assert(!r.ok && r.issues.some((i) => i.field === "accuracy" && i.code === "ACCURACY_TOO_POOR"), `${label} refused as too poor`);
+    }
+    const old = parseGeoForm(device(20, 11 * 60_000));
+    assert(!old.ok && old.issues.some((i) => i.code === "READING_STALE"), "an 11 minute old reading is stale");
+    assert(parseGeoForm(device(20, 9 * 60_000)).ok, "a 9 minute old reading is still fine");
+    const future = parseGeoForm(device(20, -5 * 60_000));
+    assert(!future.ok && future.issues.some((i) => i.code === "READING_STALE"), "a reading from the future is refused");
+  });
+  check("settings: report schedule and recipients", () => {
+    const ok = parseReportForm(reportForm({ active: true, recipients: "Gabe@Example.com, gabe@example.com\nOwner@example.com;  " }));
+    assert(ok.ok && ok.value.recipients.join() === "gabe@example.com,owner@example.com", "lower-cased and de-duplicated");
+    assert(parseReportForm(reportForm()).ok, "off with nobody listed is fine");
+    const none = parseReportForm(reportForm({ active: true }));
+    assert(!none.ok && none.issues[0].code === "RECIPIENTS_REQUIRED", "cannot switch on with nobody to send to");
+    const typo = parseReportForm(reportForm({ recipients: "gabe@example" }));
+    assert(!typo.ok && typo.issues[0].code === "EMAIL_INVALID", "an address without a dot is refused");
+    const many = parseReportForm(reportForm({ recipients: Array.from({ length: MAX_RECIPIENTS + 1 }, (_, i) => `p${i}@example.com`).join("\n") }));
+    assert(!many.ok && many.issues[0].code === "TOO_MANY_RECIPIENTS", "more than the limit");
+    for (const [field, v] of [["sendDay", "7"], ["sendHour", "24"], ["sendMinute", "60"], ["sendHour", "x"], ["sendDay", "-1"]] as const) {
+      const r = parseReportForm(reportForm({ [field]: v }));
+      assert(!r.ok && r.issues.some((i) => i.field === field && i.code === "SCHEDULE_INVALID"), `${field}=${v}`);
+    }
+    eq(parseRecipients("a@b.co a@b.co").list.length, 1, "duplicates collapse");
+    assert(parseStoreOptions({ showParToStaff: true }).ok && !parseStoreOptions({ showParToStaff: "true" }).ok && !parseStoreOptions(null).ok, "the switch must be a real boolean");
+  });
+  check("settings: the staff QR points at /install, and only a web address is accepted", () => {
+    eq(installUrl("https://yummy.example.com"), "https://yummy.example.com/install", "https");
+    eq(installUrl("https://yummy.example.com/some/path?x=1"), "https://yummy.example.com/install", "path and query dropped");
+    eq(installUrl("http://localhost:3000"), "http://localhost:3000/install", "local");
+    eq(installUrl("javascript:alert(1)"), null, "not a web address");
+    eq(installUrl("not a url"), null, "garbage");
+    const h = (m: Record<string, string>) => (n: string) => m[n] ?? null;
+    eq(originFromHeaders(h({ host: "x.vercel.app", "x-forwarded-proto": "https" })), "https://x.vercel.app", "from host");
+    eq(originFromHeaders(h({ host: "internal", "x-forwarded-host": "real.example.com", "x-forwarded-proto": "https" })), "https://real.example.com", "forwarded host wins");
+    eq(originFromHeaders(h({ host: "localhost:3000" })), "http://localhost:3000", "local is http");
+    eq(originFromHeaders(h({ host: "evil.com/x@y" })), null, "slashes and @ refused");
+    eq(originFromHeaders(h({})), null, "no host");
+    const svg = qrSvg("https://yummy.example.com/install");
+    assert(svg.startsWith("<svg") && svg.includes("</svg>") && !svg.includes("<script"), "an SVG and nothing else");
+    eq(svg, qrSvg("https://yummy.example.com/install"), "the same address always gives the same code");
+    assert(svg !== qrSvg("https://yummy.example.com/other"), "a different address gives a different code");
+    assert(QR_SHEET_TEXT.en.title === "Yummy Inventory — staff setup", "English heading");
+    assert(QR_SHEET_TEXT.es.title.startsWith("Yummy Inventory — ") && QR_SHEET_TEXT.es.title !== QR_SHEET_TEXT.en.title, "Spanish heading is really Spanish");
+    assert(QR_SHEET_TEXT.es.scan !== QR_SHEET_TEXT.en.scan && QR_SHEET_TEXT.es.step3 !== QR_SHEET_TEXT.en.step3, "every sheet line differs between languages");
+    eq(isProductionDeploy({ VERCEL_ENV: "production" }), true, "production");
+    eq(isProductionDeploy({ VERCEL_ENV: "preview" }), false, "preview");
+    eq(isProductionDeploy({}), false, "local");
+  });
+
+  check("db: store options - the owner saves, stale and no-op saves, managers and staff are refused, audited", async () => {
+    const v0 = await storeVersion();
+    const on = !storeBackup.showParToStaff;
+    const r = await asOwner(settingsLib.updateStoreOptionsRecord, { version: v0, form: { showParToStaff: on } });
+    assert(r.ok && r.data.changed && r.data.version !== v0, "saved with a new version");
+    eq((await db.store.findUniqueOrThrow({ where: { id: store.id } })).showParToStaff, on, "stored");
+    const same = await asOwner(settingsLib.updateStoreOptionsRecord, { version: r.ok ? r.data.version : "", form: { showParToStaff: on } });
+    assert(same.ok && !same.data.changed, "saving the same value changes nothing");
+    const stale = await asOwner(settingsLib.updateStoreOptionsRecord, { version: v0, form: { showParToStaff: !on } });
+    assert(!stale.ok && stale.code === "CONFLICT", "a stale version is a conflict");
+    const bad = await asOwner(settingsLib.updateStoreOptionsRecord, { version: await storeVersion(), form: { showParToStaff: "yes" } });
+    assert(!bad.ok && bad.code === "INVALID", "not a boolean");
+    for (const role of ["MANAGER", "STAFF"] as const) {
+      const out = await asOwner(settingsLib.updateStoreOptionsRecord, { version: await storeVersion(), form: { showParToStaff: !on } }, role);
+      assert(!out.ok && out.code === "FORBIDDEN", `${role} refused`);
+    }
+    eq((await db.store.findUniqueOrThrow({ where: { id: store.id } })).showParToStaff, on, "refused saves wrote nothing");
+    const log = await db.auditLog.findFirst({ where: { entityType: "Store", entityId: store.id, action: "store.options.update" }, orderBy: { createdAt: "desc" } });
+    assert(!!log && JSON.stringify(log.after) === JSON.stringify({ showParToStaff: on }) && JSON.stringify(log.before) === JSON.stringify({ showParToStaff: !on }), "before and after in the audit row");
+  });
+
+  check("db: store location - a poor reading is refused on the server, a good one is saved with its accuracy, stale and parallel saves conflict", async () => {
+    const before = await db.store.findUniqueOrThrow({ where: { id: store.id } });
+    const poor = await asOwner(settingsLib.updateGeoRecord, { version: await storeVersion(), form: device(150) });
+    assert(!poor.ok && poor.code === "INVALID" && (poor.issues ?? []).some((i) => i.code === "ACCURACY_TOO_POOR"), "150 m refused");
+    const unchanged = await db.store.findUniqueOrThrow({ where: { id: store.id } });
+    assert(unchanged.geoLat === before.geoLat && unchanged.geoLng === before.geoLng && unchanged.geoRadiusMeters === before.geoRadiusMeters, "nothing written");
+    const badRadius = await asOwner(settingsLib.updateGeoRecord, { version: await storeVersion(), form: geoForm({ radius: "10" }) });
+    assert(!badRadius.ok && badRadius.code === "INVALID", "radius 10 refused");
+
+    const v1 = await storeVersion();
+    const good = await asOwner(settingsLib.updateGeoRecord, { version: v1, form: { ...device(42), lat: "31.7619", lng: "-106.485", radius: "120" } });
+    assert(good.ok && good.data.version !== v1, "saved");
+    const row = await db.store.findUniqueOrThrow({ where: { id: store.id } });
+    assert(row.geoLat === 31.7619 && row.geoLng === -106.485 && row.geoRadiusMeters === 120, "stored");
+    const log = await db.auditLog.findFirst({ where: { entityType: "Store", entityId: store.id, action: "store.geo.update" }, orderBy: { createdAt: "desc" } });
+    const after = log?.after as Record<string, number> | null;
+    assert(after?.accuracyMeters === 42 && after?.radiusMeters === 120 && after?.lat === 31.7619, "the audit row keeps the accuracy");
+
+    const stale = await asOwner(settingsLib.updateGeoRecord, { version: v1, form: geoForm() });
+    assert(!stale.ok && stale.code === "CONFLICT", "stale version");
+    const typed = await asOwner(settingsLib.updateGeoRecord, { version: good.ok ? good.data.version : "", form: geoForm({ lat: "31,77", lng: "-106,5", radius: "200" }) });
+    assert(typed.ok, "typed coordinates are saved (no accuracy to check)");
+    eq((await db.store.findUniqueOrThrow({ where: { id: store.id } })).geoLat, 31.77, "comma decimal stored as a number");
+
+    const base = await storeVersion();
+    const race = await Promise.all([1, 2].map((n) => asOwner(settingsLib.updateGeoRecord, { version: base, form: geoForm({ radius: String(100 + n) }) })));
+    eq(race.filter((r) => r.ok).length, 1, "exactly one of two parallel saves wins");
+    assert(race.some((r) => !r.ok && r.code === "CONFLICT"), "the other is a conflict");
+
+    for (const role of ["MANAGER", "STAFF"] as const) {
+      const out = await asOwner(settingsLib.updateGeoRecord, { version: await storeVersion(), form: geoForm() }, role);
+      assert(!out.ok && out.code === "FORBIDDEN", `${role} refused`);
+    }
+  });
+
+  check("db: weekly report settings - first save creates, parallel first saves conflict, updates need the current version, audited", async () => {
+    await db.reportSettings.deleteMany({ where: { storeId: store.id } });
+    const empty = await settingsLib.loadReportSettings(db, store.id);
+    eq(empty.version, "", "no row yet");
+    eq(empty.form.sendHour, "20", "defaults shown");
+
+    const race = await Promise.all([1, 2].map((n) => asOwner(settingsLib.updateReportSettingsRecord, { version: "", form: reportForm({ sendHour: String(n) }) })));
+    eq(race.filter((r) => r.ok).length, 1, "exactly one first save wins");
+    assert(race.some((r) => !r.ok && r.code === "CONFLICT"), "the other is a conflict, not an error");
+    eq(await db.reportSettings.count({ where: { storeId: store.id } }), 1, "one row");
+
+    const cur = await settingsLib.loadReportSettings(db, store.id);
+    const up = await asOwner(settingsLib.updateReportSettingsRecord, { version: cur.version, form: reportForm({ active: true, sendDay: "1", sendHour: "8", sendMinute: "30", recipients: "Gabe@Example.com\nowner@example.com" }) });
+    assert(up.ok && up.data.changed, "updated");
+    const row = await db.reportSettings.findUniqueOrThrow({ where: { storeId: store.id } });
+    assert(row.active && row.sendDay === 1 && row.sendHour === 8 && row.sendMinute === 30 && row.recipients.join() === "gabe@example.com,owner@example.com", "stored cleaned");
+    const noop = await asOwner(settingsLib.updateReportSettingsRecord, { version: up.ok ? up.data.version : "", form: reportForm({ active: true, sendDay: "1", sendHour: "8", sendMinute: "30", recipients: "gabe@example.com owner@example.com" }) });
+    assert(noop.ok && !noop.data.changed, "same values, nothing changes");
+    const stale = await asOwner(settingsLib.updateReportSettingsRecord, { version: cur.version, form: reportForm() });
+    assert(!stale.ok && stale.code === "CONFLICT", "stale version");
+    const invalid = await asOwner(settingsLib.updateReportSettingsRecord, { version: up.ok ? up.data.version : "", form: reportForm({ active: true, recipients: "" }) });
+    assert(!invalid.ok && invalid.code === "INVALID", "cannot be on with nobody to send to");
+    for (const role of ["MANAGER", "STAFF"] as const) {
+      const out = await asOwner(settingsLib.updateReportSettingsRecord, { version: up.ok ? up.data.version : "", form: reportForm() }, role);
+      assert(!out.ok && out.code === "FORBIDDEN", `${role} refused`);
+    }
+    const logs = await db.auditLog.findMany({ where: { entityType: "ReportSettings", entityId: row.id }, orderBy: { createdAt: "asc" } });
+    assert(logs.length >= 2 && logs.every((l) => l.action === "reports.settings.update"), "audit rows for the create and the update");
+  });
+
+
   // ---------- run ----------
   let failed = 0;
   try {
@@ -1105,6 +1282,16 @@ async function main() {
     await db.user.deleteMany({ where: { id: { in: goneIds } } });
     await db.user.update({ where: { id: owner.id }, data: { active: true } }); // belt and braces: the real owner is never left parked
     await db.user.updateMany({ where: { storeId: store.id, name: { startsWith: "zz-adm-actor-" } }, data: { active: false } }); // never on the sign-in screen
+    // Put the dev store's settings back exactly as they were.
+    await db.store.update({
+      where: { id: store.id },
+      data: { geoLat: storeBackup.geoLat, geoLng: storeBackup.geoLng, geoRadiusMeters: storeBackup.geoRadiusMeters, showParToStaff: storeBackup.showParToStaff },
+    });
+    await db.reportSettings.deleteMany({ where: { storeId: store.id } });
+    if (reportsBackup) {
+      const { id, storeId, sendDay, sendHour, sendMinute, recipients, active } = reportsBackup;
+      await db.reportSettings.create({ data: { id, storeId, sendDay, sendHour, sendMinute, recipients, active } });
+    }
     await db.$disconnect();
   }
   console.log(failed === 0 ? `\ncheck:admin passed (${checks.length} checks).` : `\ncheck:admin FAILED (${failed} of ${checks.length}).`);

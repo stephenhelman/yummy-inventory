@@ -80,10 +80,24 @@ export type IssueCode =
   | "PIN_SAME_AS_OLD"
   | "PIN_MISMATCH"
   | "CURRENT_PIN_WRONG"
-  | "ACCOUNT_LOCKED";
+  | "ACCOUNT_LOCKED"
+  // store settings (settings-rules.ts)
+  | "LAT_INVALID"
+  | "LNG_INVALID"
+  | "RADIUS_INVALID"
+  | "ACCURACY_TOO_POOR"
+  | "READING_STALE"
+  | "SCHEDULE_INVALID"
+  | "EMAIL_INVALID"
+  | "TOO_MANY_RECIPIENTS"
+  | "RECIPIENTS_REQUIRED"
+  | "SETTING_INVALID";
 
 export interface Issue {
-  field: keyof ProductInput | "kind" | "role" | "locale" | "pin" | "currentPin" | "newPin" | "confirmPin";
+  field:
+    | keyof ProductInput
+    | "kind" | "role" | "locale" | "pin" | "currentPin" | "newPin" | "confirmPin"
+    | "lat" | "lng" | "radius" | "accuracy" | "sendDay" | "sendHour" | "sendMinute" | "recipients" | "showParToStaff";
   code: IssueCode;
 }
 

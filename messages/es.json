@@ -207,7 +207,17 @@
       "PIN_SAME_AS_OLD": "Elige un PIN distinto del actual.",
       "PIN_MISMATCH": "Los dos PIN nuevos no coinciden.",
       "CURRENT_PIN_WRONG": "Ese no es tu PIN actual.",
-      "ACCOUNT_LOCKED": "Demasiados PIN incorrectos. Intenta en 15 minutos, o pide a un gerente que te desbloquee."
+      "ACCOUNT_LOCKED": "Demasiados PIN incorrectos. Intenta en 15 minutos, o pide a un gerente que te desbloquee.",
+      "LAT_INVALID": "Escribe una latitud entre -90 y 90.",
+      "LNG_INVALID": "Escribe una longitud entre -180 y 180.",
+      "RADIUS_INVALID": "Escribe un número entero de metros, de 25 a 1000.",
+      "ACCURACY_TOO_POOR": "Esa lectura no es lo bastante exacta (debe ser de 100 metros o menos). Acércate a una puerta o ventana e inténtalo de nuevo.",
+      "READING_STALE": "Esa lectura es muy vieja. Toca “Usar mi ubicación actual” otra vez.",
+      "SCHEDULE_INVALID": "Elige un día y una hora válidos.",
+      "EMAIL_INVALID": "Uno de los correos no parece correcto.",
+      "TOO_MANY_RECIPIENTS": "Hasta 10 correos.",
+      "RECIPIENTS_REQUIRED": "Agrega al menos un correo antes de encender el reporte.",
+      "SETTING_INVALID": "Ese ajuste no es válido."
     },
     "error": {
       "UNAUTHORIZED": "Se cerró tu sesión. Inicia sesión de nuevo.",
@@ -434,5 +444,102 @@
       "save": "Cambiar PIN",
       "changed": "Tu PIN fue cambiado."
     }
+  },
+  "settings": {
+    "title": "Ajustes",
+    "back": "← Ajustes",
+    "saving": "Guardando…",
+    "saved": "Guardado.",
+    "save": "Guardar",
+    "reload": "Recargar",
+    "signIn": "Iniciar sesión",
+    "store": {
+      "title": "Tienda",
+      "timezone": "Zona horaria",
+      "timezoneNow": "{zone} · allá son las {time}",
+      "timezoneHint": "El personal cierra sesión a las 4:00 AM en esta zona horaria. No se puede cambiar aquí.",
+      "showPar": "Mostrar la meta al personal",
+      "showParOn": "Sí: el personal ve la meta mientras cuenta.",
+      "showParOff": "No: el personal solo cuenta. No ve la meta."
+    },
+    "cards": {
+      "location": {
+        "title": "Ubicación de la tienda",
+        "text": "Dónde está la tienda. El personal solo puede entrar y contar aquí."
+      },
+      "reports": {
+        "title": "Reporte semanal",
+        "text": "Qué día, a qué hora y quién recibe el correo."
+      },
+      "qr": {
+        "title": "Hoja de instalación",
+        "text": "Un código QR para imprimir. El personal lo escanea para instalar la app."
+      },
+      "locationSet": "Guardada",
+      "locationNotSet": "Sin definir",
+      "reportOn": "Activo",
+      "reportOff": "Apagado"
+    },
+    "location": {
+      "title": "Ubicación de la tienda",
+      "saved": "Ubicación guardada",
+      "none": "Todavía no hay ubicación guardada. Mientras no guardes una, el personal no puede entrar ni contar.",
+      "current": "{lat}, {lng} · {radius} m",
+      "stand": "Párate en medio de la tienda y toca el botón. Quédate fuera del congelador: el metal bloquea la señal.",
+      "use": "Usar mi ubicación actual",
+      "locating": "Buscando tu ubicación…",
+      "tryAgain": "Intentar de nuevo",
+      "reading": "Lectura tomada ahora. Precisión de unos {meters} m.",
+      "readingPoor": "No pudimos obtener una ubicación exacta (unos {meters} m; debe ser de 100 m o menos). Acércate a una puerta o ventana y toca Intentar de nuevo.",
+      "denied": "La ubicación está apagada para esta app. Enciéndela y toca Intentar de nuevo.",
+      "unavailable": "No pudimos encontrar tu ubicación. Revisa que los Servicios de ubicación estén encendidos, acércate a una ventana y toca Intentar de nuevo.",
+      "timeout": "Tardó demasiado en obtener la ubicación. Acércate a una ventana y toca Intentar de nuevo.",
+      "manual": "O escribe las coordenadas",
+      "manualHint": "Por ejemplo 31.7619 y -106.4850. Al escribirlas no se revisa la precisión.",
+      "lat": "Latitud",
+      "lng": "Longitud",
+      "radius": "Radio (metros)",
+      "radiusHint": "De 25 a 1000. El personal debe estar así de cerca del punto. 150 es un buen comienzo para un edificio.",
+      "help": "Cómo encender la ubicación",
+      "save": "Guardar ubicación"
+    },
+    "reports": {
+      "title": "Reporte semanal",
+      "note": "Esto se guarda para después. El correo semanal empieza en una actualización futura, así que por ahora no se envía nada.",
+      "active": "Enviar el reporte semanal",
+      "activeOn": "Sí: se enviará el día y la hora de abajo.",
+      "activeOff": "No: no se enviará nada.",
+      "day": "Día",
+      "hour": "Hora",
+      "minute": "Minutos",
+      "zone": "Las horas son de la tienda ({zone}).",
+      "recipients": "Quién lo recibe",
+      "recipientsHint": "Un correo por línea. Hasta {max}.",
+      "days": {
+        "0": "Domingo",
+        "1": "Lunes",
+        "2": "Martes",
+        "3": "Miércoles",
+        "4": "Jueves",
+        "5": "Viernes",
+        "6": "Sábado"
+      },
+      "save": "Guardar"
+    },
+    "qr": {
+      "title": "Hoja de instalación",
+      "intro": "Imprime esta página y cuélgala donde el personal la vea. El personal escanea el código con la cámara del teléfono y sigue los pasos. Una app instalada no se puede abrir desde un código QR, así que este código sirve para preparar un teléfono nuevo.",
+      "address": "El código abre:",
+      "print": "Imprimir esta hoja",
+      "previewWarn": "Este código apunta a {address}, que no es la app en vivo. No lo imprimas. Abre Ajustes en el sitio en vivo e imprime desde ahí.",
+      "noOrigin": "No pudimos averiguar la dirección de este sitio, así que no hay código que mostrar."
+    }
+  },
+  "qrSheet": {
+    "title": "Yummy Inventory — configuración del personal",
+    "scan": "Escanea este código con la cámara de tu teléfono.",
+    "step1": "Abre el enlace que aparece.",
+    "step2": "Sigue los pasos para agregar la app a tu pantalla de inicio.",
+    "step3": "Abre Yummy Inventory desde tu pantalla de inicio e inicia sesión ahí."
   }
 }

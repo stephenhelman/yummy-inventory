@@ -3,6 +3,8 @@ import type { AuditInput, AuthReason, DbClient } from "./audit";
 import { writeAudit } from "./audit";
 import { ForbiddenError, type AuthActor } from "./roles";
 import {
+  MAX_RADIUS_METERS,
+  MIN_RADIUS_METERS,
   evaluateFence,
   parseGeoInput,
   type FenceDetail,
@@ -14,8 +16,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 // Server side of the geofence (docs/SPRINT_PLAN.md section 4). The browser sends what the phone
 // reported; every decision is made here, and none of it trusts a client "inside" flag.
 
-export const MIN_RADIUS_METERS = 25;
-export const MAX_RADIUS_METERS = 1000;
+export { MIN_RADIUS_METERS, MAX_RADIUS_METERS };
 
 /** The store's fence, read fresh each time (the Owner can change it, and serverless instances do not share a cache). */
 export async function loadStoreFence(client: DbClient, storeId?: string): Promise<StoreFence> {
@@ -116,8 +117,16 @@ export class GeoSettingsError extends Error {}
 export async function updateStoreGeo(
   client: PrismaClient,
   actor: AuthActor,
-  input: { lat: number; lng: number; radiusMeters: number },
-): Promise<{ lat: number; lng: number; radiusMeters: number }> {
+  input: {
+    lat: number;
+    lng: number;
+    radiusMeters: number;
+    /** The settings screen passes the Store version it loaded; a mismatch throws StaleStoreError. */
+    expectedVersion?: Date;
+    /** Set when the numbers came from "Use my current location": kept in the audit row. */
+    accuracyMeters?: number;
+  },
+): Promise<{ lat: number; lng: number; radiusMeters: number; version: string }> {
   if (actor.role !== "OWNER") throw new ForbiddenError("Only the Owner can change the store location.");
   const { lat, lng, radiusMeters } = input;
   if (!Number.isFinite(lat) || lat < -90 || lat > 90) throw new GeoSettingsError("Latitude must be between -90 and 90.");
@@ -132,10 +141,17 @@ export async function updateStoreGeo(
       select: { id: true, geoLat: true, geoLng: true, geoRadiusMeters: true },
     });
     if (!before) throw new ForbiddenError("Store not found.");
-    await tx.store.update({
-      where: { id: actor.storeId },
-      data: { geoLat: lat, geoLng: lng, geoRadiusMeters: radiusMeters },
-    });
+    const data = { geoLat: lat, geoLng: lng, geoRadiusMeters: radiusMeters };
+    if (input.expectedVersion) {
+      const done = await tx.store.updateMany({ where: { id: actor.storeId, updatedAt: input.expectedVersion }, data });
+      if (done.count === 0) throw new StaleStoreError();
+    } else {
+      await tx.store.update({ where: { id: actor.storeId }, data });
+    }
+    const after: Record<string, number> = { lat, lng, radiusMeters };
+    if (input.accuracyMeters !== undefined && Number.isFinite(input.accuracyMeters)) {
+      after.accuracyMeters = Math.round(input.accuracyMeters);
+    }
     const audit: AuditInput = {
       storeId: actor.storeId,
       userId: actor.id,
@@ -143,9 +159,17 @@ export async function updateStoreGeo(
       entityType: "Store",
       entityId: actor.storeId,
       before: { lat: before.geoLat, lng: before.geoLng, radiusMeters: before.geoRadiusMeters },
-      after: { lat, lng, radiusMeters },
+      after,
     };
     await writeAudit(tx, audit);
-    return { lat, lng, radiusMeters };
+    const fresh = await tx.store.findUniqueOrThrow({ where: { id: actor.storeId }, select: { updatedAt: true } });
+    return { lat, lng, radiusMeters, version: fresh.updatedAt.toISOString() };
   });
+}
+
+/** Someone else changed the store settings after the form was loaded. */
+export class StaleStoreError extends Error {
+  constructor() {
+    super("The store settings were changed by someone else.");
+  }
 }

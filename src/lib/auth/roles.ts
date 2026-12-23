@@ -49,7 +49,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/count", labelKey: "count", minRole: "STAFF", enabled: false }, // Sprint 5
   { href: "/admin", labelKey: "admin", minRole: "MANAGER", enabled: true }, // Sprint 4
   { href: "/logs", labelKey: "logs", minRole: "MANAGER", enabled: false }, // Sprint 9
-  { href: "/settings", labelKey: "settings", minRole: "OWNER", enabled: false }, // Sprint 4
+  { href: "/settings", labelKey: "settings", minRole: "OWNER", enabled: true }, // Sprint 4
 ];
 
 export function visibleNav(role: Role): NavItem[] {
