@@ -61,10 +61,10 @@ Rules:
 - `prisma migrate dev`, `prisma migrate reset` and `prisma db push` are only ever run against dev. If Claude Code is unsure which database a command targets, it stops and asks.
 - Prod migrations: the Vercel build command runs `prisma migrate deploy` only when `VERCEL_ENV=production`, then `next build`. Preview builds do not migrate.
 - Dev can be reset or re-branched from prod when needed. That is Stephen's call, not Claude Code's. After launch, re-branching copies real data (including PIN hashes) into dev; that is accepted.
-- **Prod guard:** `scripts/check-env.ts` fails if `DATABASE_URL` or `DIRECT_URL` points at the prod Neon endpoint (the endpoint ID is committed in `scripts/prod-endpoint.txt`; it holds no password and is not a secret). It runs before `dev`, `db:migrate:dev` and `db:seed`. The only bypass is the Sprint 10 prod seed (below).
+- **Prod guard:** `scripts/check-env.ts` fails if `DATABASE_URL` or `DIRECT_URL` points at the prod Neon endpoint (the endpoint ID is committed in `scripts/prod-endpoint.txt`; it holds no password and is not a secret). It runs before `dev`, `db:migrate:dev` and `db:seed`. The only bypass is the one prod seed at the end of Sprint 4 (below).
 - **Preview builds** use the dev database and never migrate it. Rule: a sprint branch's migration is applied to dev with `migrate dev` locally before that branch is pushed, so Preview always matches its code.
 - **Production builds** run `migrate deploy` before the new code goes live, so every migration must be backward compatible with the code currently in production (add first, remove in a later release).
-- **Prod seed (Sprint 10 only):** Stephen, not Claude Code, runs `npm run db:seed -- --prod-confirm` once, with the prod `DIRECT_URL` set inline in that one shell command and never saved to a file. The guard allows prod only with that flag.
+- **Prod seed (end of Sprint 4):** Stephen, not Claude Code, runs `npm run db:seed -- --prod-confirm` once, following `docs/PROD_SEED.md`, with the prod `DIRECT_URL` and a brand-new owner PIN typed for that one command and never saved to a file. The guard allows prod only with that flag, never with `--force`, and only into an empty catalog.
 - **Git:** the project is its own repository (`git init` inside the project folder), pushed to a private GitHub repo `yummy-inventory`. It is never part of any parent repository.
 
 Other env vars (added in the sprint that needs them): `SESSION_SECRET`, `REPORT_ENDPOINT_SECRET`, `SEED_OWNER_PIN`.
@@ -250,7 +250,7 @@ Source: `data/seed/inventory.csv` (Gabe's export; first row is a title, second i
 - **Quantity parsing.** Accepted: a bare number (`6`), glued units (`6LBS`, `1lb`), `<number> <unit>` with the unit lowercased, a cadence suffix after "/" (`/mth`, `/month`, `/monthly`, `/biweekly`, spaces allowed), and fractions with numerator 1 and denominator 2, 3 or 4 (`1/2 case` = 0.5). Anything else (`2/4 production`, `2- 5lb bags`, `Set of 2`, `2/box`) leaves par empty and keeps the text in `notes`.
 - **Import state.** Every product imports as `needsReview = true` and `orderType = TRACK_ONLY`. The name-based AS_NEEDED suggestion is kept only as the reason `SUGGEST_AS_NEEDED`. `nameEs` stays null. `Location` and `Supplier` rows are created from the file; supplier `kind` comes from `SUPPLIER_KINDS` in the config.
 - **Reason codes** (`Product.reviewReasons`): `UNITS_UNCONFIRMED` (every product), `NO_PAR`, `PAR_UNPARSED`, `PAR_FRACTION`, `NO_SUPPLIER`, `UNKNOWN_SUPPLIER`, `SUPPLIER_ASTERISK`, `TAB_IN_PLACE`, `SUGGEST_AS_NEEDED`.
-- **Running it.** `npm run db:seed:dry` parses and reports with no database. `npm run db:seed` imports into the database in `DIRECT_URL` (unpooled) in one transaction; it needs `SEED_OWNER_PIN` (6 digits, not all the same, not a straight sequence) only when the OWNER does not exist yet. `--force` deletes and re-imports locations, suppliers and products; it keeps the store, users and settings and fails (rolling back) if counts reference products. `--file <path>` overrides the CSV. The prod guard runs inside the seed; `--prod-confirm` additionally requires typing the prod endpoint ID at a terminal.
+- **Running it.** `npm run db:seed:dry` parses and reports with no database. `npm run db:seed` imports into the database in `DIRECT_URL` (unpooled) in one transaction; it needs `SEED_OWNER_PIN` (6 digits, not all the same, not a straight sequence) only when the OWNER does not exist yet. `--force` deletes and re-imports locations, suppliers and products; it keeps the store, users and settings and fails (rolling back) if counts reference products. `--file <path>` overrides the CSV. The seed connects ONLY through `DIRECT_URL`, and the guard (`scripts/seed/guard.ts`) judges that same URL: a prod `DIRECT_URL` needs `--prod-confirm` plus the endpoint ID typed at a terminal; `--prod-confirm` with a non-prod `DIRECT_URL`, or a prod `DATABASE_URL` with a non-prod `DIRECT_URL`, is refused (a run can never claim prod while writing dev, or the reverse). A dev `DATABASE_URL` with a prod `DIRECT_URL` is the normal prod-seed setup. For prod the `SEED_OWNER_PIN` must not equal the one in `.env`/`.env.local` (it is typed for that one command). `check:admin` proves all of this, including spawned no-terminal runs.
 - **Report.** Every run writes `data/seed/review-report.md` (gitignored) with a "Questions for Gabe" section.
 
 ---
@@ -277,7 +277,7 @@ Done when: both deploys load and show "database: ok", `check:i18n` passes, `chec
 2. CSV import per section 6.
 3. Seed review report.
 
-Done when: the dev DB is seeded, the review report is produced, and the migration is ready to `migrate deploy` (prod is **not** seeded until Sprint 10).
+Done when: the dev DB is seeded, the review report is produced, and the migration is ready to `migrate deploy` (prod is seeded once, at the end of Sprint 4).
 
 ### Sprint 2 — Auth core
 
@@ -374,7 +374,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | Sprint             | Status      | Notes |
 | ------------------ | ----------- | ----- |
 | 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
-| 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod has no seed until Sprint 10. Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
+| 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod is seeded at the end of Sprint 4 (`docs/PROD_SEED.md`). Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
 | 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
 | 3 Geofence         | Done        | Phone test passed on Preview at the shop. The Owner geofence screen moved to Sprint 4. |
 | 4 Admin            | In progress | Task 1 done (`updatedAt` migration, `adminAction`, shared product rules, hub, `check:admin`). |

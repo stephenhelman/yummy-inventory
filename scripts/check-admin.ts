@@ -4,8 +4,13 @@
 // Database cases (DEV only): saving products, review, conflicts, moves. They create throwaway "zz-adm-*"
 // rows and remove them. AuditLog rows are append-only, so each run leaves a few "product.*" rows on dev until
 // the next `npm run db:reset:dev`.
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { Prisma } from "../src/generated/prisma/client";
-import { assertNotProd } from "./check-env";
+import { assertNotProd, readEndpoint } from "./check-env";
+import { SeedGuardError, decideSeedGuard, pinCameFromFile, prodCatalogBlockers } from "./seed/guard";
+import { SeedError, importIntoDatabase } from "./seed/import";
+import { parseSeedCsv } from "./seed/parse";
 import { describeTarget, effectivePackSize, parFromTarget, resolvePar, targetFromPar } from "../src/lib/admin/par";
 import { parseProductInput, reviewIssues, suggestOrderType, type ProductInput } from "../src/lib/admin/product-rules";
 import { reasonSentences } from "../src/lib/admin/reasons";
@@ -1253,6 +1258,119 @@ async function main() {
     assert(logs.length >= 2 && logs.every((l) => l.action === "reports.settings.update"), "audit rows for the create and the update");
   });
 
+
+  // ---------- the prod seed guard (Sprint 4 task 7) ----------
+  // The seed connects ONLY through DIRECT_URL, and the guard judges that same URL.
+  const PROD_EP = "ep-prod-111111";
+  const DEV_EP = "ep-dev-222222";
+  const url = (ep: string, pooled = false) => `postgresql://u:p@${ep}${pooled ? "-pooler" : ""}.us-east-2.aws.neon.tech/neondb?sslmode=require`;
+  const guard = (over: { direct?: string; database?: string; argv?: string[]; endpoint?: string }) =>
+    decideSeedGuard({ directUrl: over.direct, databaseUrl: over.database, prodEndpoint: over.endpoint ?? PROD_EP, argv: over.argv ?? [] });
+  const guardRefuses = (over: Parameters<typeof guard>[0], contains: string, label: string) => {
+    try {
+      guard(over);
+    } catch (e) {
+      if (e instanceof SeedGuardError && e.message.includes(contains)) return;
+      throw new Error(`${label}: expected a refusal containing "${contains}", got ${String(e)}`);
+    }
+    throw new Error(`${label}: expected a refusal, but it was allowed`);
+  };
+
+  check("seed guard: a dev DIRECT_URL is a dev run; a prod DIRECT_URL needs --prod-confirm", () => {
+    const dev = guard({ direct: url(DEV_EP), database: url(DEV_EP, true) });
+    assert(dev.mode === "dev" && dev.target === DEV_EP, "dev/dev is a dev run");
+    guardRefuses({ direct: url(PROD_EP), database: url(DEV_EP, true) }, "--prod-confirm", "prod DIRECT_URL without the flag");
+    guardRefuses({ direct: url(PROD_EP, true), database: url(PROD_EP, true) }, "--prod-confirm", "prod everywhere without the flag");
+  });
+  check("seed guard: a dev DATABASE_URL with a prod DIRECT_URL is the real prod-seed setup, and only DIRECT_URL decides the target", () => {
+    const d = guard({ direct: url(PROD_EP), database: url(DEV_EP, true), argv: ["--prod-confirm"] });
+    assert(d.mode === "prod" && d.target === PROD_EP, "prod run, targeting the DIRECT_URL endpoint");
+    const pooled = guard({ direct: url(PROD_EP, true), database: url(PROD_EP, true), argv: ["--prod-confirm"] });
+    assert(pooled.mode === "prod" && pooled.target === PROD_EP, "a pooled host still resolves to the endpoint ID");
+  });
+  check("seed guard: it cannot claim prod while writing dev, or the reverse", () => {
+    guardRefuses({ direct: url(DEV_EP), database: url(DEV_EP, true), argv: ["--prod-confirm"] }, "not the prod endpoint", "flag with a dev DIRECT_URL");
+    guardRefuses({ direct: url(DEV_EP), database: url(PROD_EP, true) }, "DATABASE_URL points at the PROD endpoint", "prod DATABASE_URL with a dev DIRECT_URL");
+    guardRefuses({ direct: url(DEV_EP), database: url(PROD_EP, true), argv: ["--prod-confirm"] }, "DATABASE_URL points at the PROD endpoint", "the same, with the flag");
+    guardRefuses({ direct: url(DEV_EP), database: url(PROD_EP, true), argv: ["--force"] }, "DATABASE_URL points at the PROD endpoint", "the same, with --force");
+  });
+  check("seed guard: --force is impossible against prod, with or without --prod-confirm", () => {
+    guardRefuses({ direct: url(PROD_EP), database: url(DEV_EP, true), argv: ["--force", "--prod-confirm"] }, "--force is never allowed against prod", "both flags");
+    guardRefuses({ direct: url(PROD_EP), database: url(DEV_EP, true), argv: ["--prod-confirm", "--force"] }, "--force is never allowed against prod", "both flags, other order");
+    guardRefuses({ direct: url(PROD_EP), argv: ["--force"] }, "--force is never allowed against prod", "force alone");
+    const devForce = guard({ direct: url(DEV_EP), database: url(DEV_EP, true), argv: ["--force"] });
+    assert(devForce.mode === "dev", "--force on dev is still fine");
+  });
+  check("seed guard: missing or bad DIRECT_URL, and an unarmed guard", () => {
+    guardRefuses({ database: url(DEV_EP, true) }, "DIRECT_URL is not set", "no DIRECT_URL");
+    guardRefuses({ direct: "not a url" }, "not a valid connection string", "garbage DIRECT_URL");
+    const unarmed = guard({ direct: url(DEV_EP), endpoint: "REPLACE_WITH_PROD_ENDPOINT_ID" });
+    assert(unarmed.mode === "dev" && !unarmed.armed, "placeholder: dev run, flagged unarmed");
+    guardRefuses({ direct: url(DEV_EP), endpoint: "REPLACE_WITH_PROD_ENDPOINT_ID", argv: ["--prod-confirm"] }, "placeholder", "no prod seed without an armed guard");
+  });
+  check("seed guard: a prod run needs an EMPTY catalog, and the prod owner PIN may not come from a file", () => {
+    eq(prodCatalogBlockers({ products: 0, locations: 0, suppliers: 0 }), null, "empty is fine");
+    for (const counts of [{ products: 1, locations: 0, suppliers: 0 }, { products: 0, locations: 1, suppliers: 0 }, { products: 0, locations: 0, suppliers: 2 }]) {
+      assert(prodCatalogBlockers(counts) !== null, `blocked: ${JSON.stringify(counts)}`);
+    }
+    assert(pinCameFromFile("483920", ["A=1\nSEED_OWNER_PIN=483920\n"]), "same value in .env");
+    assert(pinCameFromFile("483920", ['SEED_OWNER_PIN="483920"']), "quoted value in .env.local");
+    assert(!pinCameFromFile("483920", ["SEED_OWNER_PIN=517364"]), "a different value typed for this run");
+    assert(!pinCameFromFile("483920", ["# SEED_OWNER_PIN=483920"]), "a comment is not a value");
+    assert(!pinCameFromFile("483920", []), "no files");
+  });
+
+  check("db: the seed refuses a prod run into a non-empty catalog and refuses --force with isProd, writing nothing", async () => {
+    const parsed = parseSeedCsv(readFileSync("data/seed/inventory.csv", "utf8"), "data/seed/inventory.csv");
+    const counts = async () => JSON.stringify([await db.product.count(), await db.location.count(), await db.supplier.count(), await db.user.count(), await db.auditLog.count()]);
+    const before = await counts();
+    const products = await db.product.count();
+    assert(products > 0, "dev has a seeded catalog for this proof");
+    const refuse = async (opts: Parameters<typeof importIntoDatabase>[2], contains: string, label: string) => {
+      try {
+        await importIntoDatabase(db, parsed, opts);
+      } catch (e) {
+        if (e instanceof SeedError && e.message.includes(contains)) return;
+        throw new Error(`${label}: expected "${contains}", got ${String(e)}`);
+      }
+      throw new Error(`${label}: it ran`);
+    };
+    await refuse({ force: false, ownerPin: null, isProd: true }, "already has", "prod, no force, products exist");
+    await refuse({ force: true, ownerPin: null, isProd: true }, "--force is never allowed against prod", "prod + force");
+    await refuse({ force: false, ownerPin: null }, "already exist", "dev without --force");
+    eq(await counts(), before, "nothing was written by any refused run");
+  });
+
+  check("seed CLI (spawned, no terminal): every unsafe combination exits non-zero before touching any database", async () => {
+    const prodEp = readEndpoint();
+    assert(prodEp !== "" && prodEp !== "REPLACE_WITH_PROD_ENDPOINT_ID", "the real prod endpoint is armed");
+    // .invalid never resolves, so even a guard failure could not reach a database. Fake credentials.
+    const fakeProd = `postgresql://x:y@${prodEp}.invalid/neondb`;
+    const realDev = process.env.DIRECT_URL as string;
+    const counts = async () => JSON.stringify([await db.product.count(), await db.location.count(), await db.supplier.count(), await db.user.count()]);
+    const before = await counts();
+    const run = (args: string[], env: Record<string, string>) =>
+      spawnSync("npx", ["tsx", "scripts/seed.ts", ...args], { env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 });
+    const mustFail = (label: string, r: ReturnType<typeof run>, contains: string) => {
+      const out = `${r.stdout}\n${r.stderr}`;
+      assert(r.status !== 0, `${label}: exited ${r.status}, expected non-zero`);
+      assert(!r.error, `${label}: could not run (${String(r.error)})`);
+      assert(out.includes(contains), `${label}: expected "${contains}" in the output, got: ${out.slice(0, 300)}`);
+      assert(!out.includes("Imported:"), `${label}: it imported`);
+    };
+    mustFail("--force + --prod-confirm", run(["--force", "--prod-confirm"], { DIRECT_URL: fakeProd }), "--force is never allowed against prod");
+    mustFail("--force alone against a prod DIRECT_URL", run(["--force"], { DIRECT_URL: fakeProd }), "--force is never allowed against prod");
+    mustFail("prod DIRECT_URL without the flag", run([], { DIRECT_URL: fakeProd }), "--prod-confirm");
+    // A throwaway test value (this run is refused before any database); it must differ from the PIN in .env.
+    const typedPin = process.env.SEED_OWNER_PIN === "590417" ? "590418" : "590417";
+    mustFail("--prod-confirm with a typed PIN but no terminal to type the endpoint into", run(["--prod-confirm"], { DIRECT_URL: fakeProd, SEED_OWNER_PIN: typedPin }), "interactive terminal");
+    if (process.env.SEED_OWNER_PIN) {
+      mustFail("the prod owner PIN read from .env (the dev PIN)", run(["--prod-confirm"], { DIRECT_URL: fakeProd }), "same value as the one in your .env");
+    }
+    mustFail("--prod-confirm with a DEV DIRECT_URL", run(["--prod-confirm"], { DIRECT_URL: realDev }), "not the prod endpoint");
+    mustFail("prod DATABASE_URL with a dev DIRECT_URL", run([], { DATABASE_URL: fakeProd, DIRECT_URL: realDev }), "DATABASE_URL points at the PROD endpoint");
+    eq(await counts(), before, "dev is untouched");
+  });
 
   // ---------- run ----------
   let failed = 0;

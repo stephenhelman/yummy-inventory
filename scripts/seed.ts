@@ -3,163 +3,33 @@
 //   npm run db:seed:dry                 parse + report only, no database
 //   npm run db:seed                     import into the database in DIRECT_URL (dev)
 //   npm run db:seed -- --force          replace the catalog (locations, suppliers, products)
-//   npm run db:seed -- --prod-confirm   Sprint 10 only; prod DIRECT_URL set inline in that one command
+//   npm run db:seed -- --prod-confirm   the one prod seed (end of Sprint 4); see docs/PROD_SEED.md
 //   --file <path>                       use another CSV (default data/seed/inventory.csv)
 //
+// The seed connects ONLY through DIRECT_URL, and the guard (scripts/seed/guard.ts) judges that same URL.
 // Writes data/seed/review-report.md (gitignored) on every run.
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { hashPin, validatePinFormat } from "../src/lib/auth/pin";
-import { toDecimalOrNull } from "../src/lib/decimal";
-import { ProdGuardError, assertNotProd } from "./check-env";
-import {
-  DEFAULT_SEED_FILE,
-  OWNER_NAME,
-  REVIEW_REPORT_FILE,
-  STORE_NAME,
-} from "./seed/config";
-import { SeedParseError, parseSeedCsv, type SeedParseResult } from "./seed/parse";
+import { ProdGuardError, confirmTyped, readEndpoint } from "./check-env";
+import { DEFAULT_SEED_FILE, REVIEW_REPORT_FILE } from "./seed/config";
+import { SeedGuardError, decideSeedGuard, pinCameFromFile } from "./seed/guard";
+import { SeedError, importIntoDatabase } from "./seed/import";
+import { SeedParseError, parseSeedCsv } from "./seed/parse";
 import { buildReport } from "./seed/report";
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
-
-class SeedError extends Error {}
 
 function flagValue(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-/** Endpoint ID (e.g. ep-cool-name-123456) from a connection string. Never includes credentials. */
-function endpointOf(url: string): string {
-  return new URL(url).hostname.split(".")[0].replace(/-pooler$/, "");
-}
-
 function writeReport(report: string) {
   const reportPath = path.join(PROJECT_ROOT, REVIEW_REPORT_FILE);
   mkdirSync(path.dirname(reportPath), { recursive: true });
   writeFileSync(reportPath, report);
-}
-
-async function importIntoDatabase(
-  db: PrismaClient,
-  result: SeedParseResult,
-  opts: { force: boolean; ownerPin: string | null },
-) {
-  const productCount = await db.product.count();
-  if (productCount > 0 && !opts.force) {
-    throw new SeedError(
-      `${productCount} products already exist. The seed refuses to run again without --force.\n` +
-        "  --force replaces the catalog (locations, suppliers, products). Users and settings are kept.",
-    );
-  }
-
-  // The owner must exist or be creatable BEFORE we start writing.
-  const existingOwner = await db.user.findFirst({ where: { role: "OWNER" } });
-  let ownerPinHash: string | null = null;
-  if (!existingOwner) {
-    if (!opts.ownerPin) {
-      throw new SeedError("SEED_OWNER_PIN is not set. It is required to create the OWNER user (6 digits).");
-    }
-    const format = validatePinFormat(opts.ownerPin, "OWNER");
-    if (!format.ok) {
-      throw new SeedError(
-        `SEED_OWNER_PIN is not valid (${format.error}). Use 6 digits that are not all the same and not a straight sequence.`,
-      );
-    }
-    ownerPinHash = await hashPin(opts.ownerPin);
-  }
-
-  const summary = await db.$transaction(
-    async (tx) => {
-      const store = (await tx.store.findFirst()) ?? (await tx.store.create({ data: { name: STORE_NAME } }));
-
-      if (opts.force) {
-        await tx.productSupplier.deleteMany({ where: { product: { storeId: store.id } } });
-        await tx.product.deleteMany({ where: { storeId: store.id } });
-        await tx.supplier.deleteMany({ where: { storeId: store.id } });
-        await tx.location.deleteMany({ where: { storeId: store.id } });
-      }
-
-      const owner =
-        existingOwner ??
-        (await tx.user.create({
-          data: { storeId: store.id, name: OWNER_NAME, role: "OWNER", pinHash: ownerPinHash!, locale: "en" },
-        }));
-
-      // Defaults: Sunday 20:00, inactive, no recipients (column defaults).
-      await tx.reportSettings.upsert({ where: { storeId: store.id }, update: {}, create: { storeId: store.id } });
-
-      const locations = await tx.location.createManyAndReturn({
-        data: result.locations.map((l) => ({ storeId: store.id, name: l.name, slug: l.slug, sortOrder: l.sortOrder })),
-      });
-      const locationIdBySlug = new Map(locations.map((l) => [l.slug, l.id]));
-
-      const suppliers = await tx.supplier.createManyAndReturn({
-        data: result.suppliers.map((s) => ({ storeId: store.id, name: s.name, kind: s.kind })),
-      });
-      const supplierIdByName = new Map(suppliers.map((s) => [s.name, s.id]));
-
-      // Every product imports as TRACK_ONLY and needsReview (units are never guessed).
-      const products = await tx.product.createManyAndReturn({
-        data: result.products.map((p) => ({
-          storeId: store.id,
-          name: p.name,
-          locationId: locationIdBySlug.get(p.locationSlug)!,
-          sortOrder: p.sortOrder,
-          orderUnit: p.orderUnit,
-          par: toDecimalOrNull(p.par),
-          cadence: p.cadence,
-          orderType: "TRACK_ONLY" as const,
-          notes: p.notes,
-          needsReview: true,
-          reviewReasons: p.reasons,
-        })),
-      });
-      // (locationId, sortOrder) is unique by construction, so it identifies each created row.
-      const productIdByKey = new Map(products.map((p) => [`${p.locationId}:${p.sortOrder}`, p.id]));
-
-      const links = result.products.flatMap((p) => {
-        const productId = productIdByKey.get(`${locationIdBySlug.get(p.locationSlug)!}:${p.sortOrder}`);
-        if (!productId) throw new SeedError(`Internal error: product row ${p.row} was not created.`);
-        return p.suppliers.map((name, i) => ({ productId, supplierId: supplierIdByName.get(name)!, isPrimary: i === 0 }));
-      });
-      await tx.productSupplier.createMany({ data: links });
-
-      // App rule asserted here: exactly one primary supplier per product that has suppliers.
-      const withSuppliers = result.products.filter((p) => p.suppliers.length > 0).length;
-      const primaries = await tx.productSupplier.count({
-        where: { isPrimary: true, product: { storeId: store.id } },
-      });
-      if (primaries !== withSuppliers) {
-        throw new SeedError(`Primary supplier check failed: ${primaries} primaries for ${withSuppliers} products.`);
-      }
-
-      const counts = {
-        locations: locations.length,
-        suppliers: suppliers.length,
-        products: products.length,
-        productSuppliers: links.length,
-      };
-      await tx.auditLog.create({
-        data: {
-          storeId: store.id,
-          userId: owner.id,
-          action: opts.force ? "seed.import.force" : "seed.import",
-          entityType: "Store",
-          entityId: store.id,
-          after: { file: result.sourceFile, ...counts },
-        },
-      });
-
-      return { ...counts, ownerCreated: !existingOwner };
-    },
-    { maxWait: 20_000, timeout: 120_000 },
-  );
-
-  return summary;
 }
 
 async function main(argv: string[]) {
@@ -178,17 +48,56 @@ async function main(argv: string[]) {
     return;
   }
 
-  // 2. Prod guard (the only place --prod-confirm is honoured), then the target.
-  await assertNotProd(argv);
-  const directUrl = process.env.DIRECT_URL;
-  if (!directUrl) throw new SeedError("DIRECT_URL is not set.");
-  const target = endpointOf(directUrl);
-  console.log(`Seed target: ${target} (DIRECT_URL)${force ? " [--force]" : ""}`);
+  // 2. The guard judges DIRECT_URL, the only URL this script connects with (see scripts/seed/guard.ts).
+  const decision = decideSeedGuard({
+    directUrl: process.env.DIRECT_URL,
+    databaseUrl: process.env.DATABASE_URL,
+    prodEndpoint: readEndpoint(),
+    argv,
+  });
+  const directUrl = process.env.DIRECT_URL as string;
+  const isProd = decision.mode === "prod";
+  if (decision.mode === "dev" && !decision.armed) {
+    console.warn("check-env WARNING: scripts/prod-endpoint.txt still holds the placeholder. The prod guard is NOT active.");
+  }
+  let ownerPin = process.env.SEED_OWNER_PIN ?? null;
+  if (decision.mode === "prod") {
+    // The prod owner PIN is typed for this one command. The PIN in .env is the DEV one.
+    if (ownerPin) {
+      const files = [".env.local", ".env"].flatMap((f) => {
+        try {
+          return [readFileSync(path.join(PROJECT_ROOT, f), "utf8")];
+        } catch {
+          return [];
+        }
+      });
+      if (pinCameFromFile(ownerPin, files)) {
+        throw new SeedError(
+          "SEED_OWNER_PIN has the same value as the one in your .env file (the dev PIN). The prod owner PIN must be a brand-new PIN " +
+            "that is not saved in any file. See docs/PROD_SEED.md.",
+        );
+      }
+    }
+    if (!(await confirmTyped(decision.endpoint))) {
+      throw new ProdGuardError("--prod-confirm needs the prod endpoint ID typed back at an interactive terminal.");
+    }
+    console.warn(`PROD seed confirmed for ${decision.endpoint}.`);
+  }
+  console.log(`Seed target: ${decision.target} (DIRECT_URL)${force ? " [--force]" : ""}${isProd ? " [PROD]" : ""}`);
+  const target = decision.target;
 
   // 3. Import. The seed connects with the direct URL, not the pooled one.
   const db = new PrismaClient({ adapter: new PrismaNeon({ connectionString: directUrl }) });
   try {
-    const summary = await importIntoDatabase(db, result, { force, ownerPin: process.env.SEED_OWNER_PIN ?? null });
+    if (isProd) {
+      // Prod gets its tables from the Production deploy (migrate deploy). Seeding before that cannot work.
+      try {
+        await db.product.count();
+      } catch {
+        throw new SeedError("The prod database has no tables yet. Merge to main and let the Production deploy finish first (docs/PROD_SEED.md).");
+      }
+    }
+    const summary = await importIntoDatabase(db, result, { force, ownerPin, isProd });
     const report = buildReport(result, {
       mode: force ? "import --force" : "import",
       target,
@@ -208,7 +117,7 @@ async function main(argv: string[]) {
 
 main(process.argv.slice(2)).catch((err: unknown) => {
   if (err instanceof SeedParseError) console.error(`Seed parse error: ${err.message}`);
-  else if (err instanceof SeedError || err instanceof ProdGuardError) console.error(err.message);
+  else if (err instanceof SeedError || err instanceof ProdGuardError || err instanceof SeedGuardError) console.error(err.message);
   else console.error(err);
   process.exit(1);
 });

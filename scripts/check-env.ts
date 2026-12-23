@@ -18,7 +18,7 @@ import { createInterface } from "node:readline/promises";
 config({ path: ".env.local", quiet: true });
 config({ path: ".env", quiet: true });
 
-const PLACEHOLDER = "REPLACE_WITH_PROD_ENDPOINT_ID";
+export const PLACEHOLDER = "REPLACE_WITH_PROD_ENDPOINT_ID";
 const VARS = ["DATABASE_URL", "DIRECT_URL"] as const;
 
 export type ProdGuardResult =
@@ -28,12 +28,12 @@ export type ProdGuardResult =
 
 export class ProdGuardError extends Error {}
 
-function readEndpoint(): string {
+export function readEndpoint(): string {
   return readFileSync(path.join(__dirname, "prod-endpoint.txt"), "utf8").trim();
 }
 
 /** Typed confirmation. Fails when there is no terminal to type into. */
-async function confirmTyped(endpoint: string): Promise<boolean> {
+export async function confirmTyped(endpoint: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
