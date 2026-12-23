@@ -117,13 +117,14 @@ Deny by default. Every page, server action and route handler goes through one gu
 
 ### Geofence (replaces "stations")
 
-- The store has a default location: `geoLat`, `geoLng`, `geoRadiusMeters` (default 150), set by the Owner on a map/"use my current location" screen.
+- The store has a default location: `geoLat`, `geoLng`, `geoRadiusMeters` (default 150, allowed range 25-1000), set by the Owner on a "use my current location" screen (screen is Sprint 4; until then `npm run dev:store-geo` on dev).
 - The browser's location is captured at **login** and at **the start of each count session**, together with its accuracy.
-- **STAFF:** may only log in and start counting when the reading is inside the fence. The check is `distance - accuracy <= radius`, so a poor indoor reading near the shop still passes. If location permission is denied or unavailable, staff see instructions to enable it and cannot count. (See open question Q1.)
+- **STAFF:** may only log in and start counting when the reading is inside the fence. The check is `distance - accuracy <= radius`, so a poor indoor reading near the shop still passes, **but a reading whose accuracy is worse than `MAX_ACCURACY_METERS` (100 m, in `src/lib/geo/fence.ts`) is never trusted**: without that cap a 5 km-accurate reading would pass from anywhere. If the cap is the only failing condition the app says "step near the door or a window and tap Try again" instead of "you are not at the shop". If location permission is denied or unavailable, or the store has no coordinates yet (fail closed), staff see instructions and cannot log in or count. Counts are refused, never accepted and flagged (Q1 settled).
 - **MANAGER/OWNER:** not fenced. They can use every screen from anywhere. Their location is still recorded when the browser provides it.
-- Each count entry stores the last verified fence check (lat, lng, accuracy, time, inside/outside). The log and the CSV export show it.
+- Each count entry stores the last verified fence check (lat, lng, accuracy, time, inside/outside, and `detail` when the reason needs more than OK/OUTSIDE/DENIED/UNAVAILABLE). The log and the CSV export show it.
 - Spoofing GPS is possible. That is accepted. The goal is to stop casual "counting from the couch", and the log makes anything else visible.
 - The login screen asks for location **before** showing the staff name grid. Off-site, only Manager and Owner names are shown.
+- Staff see one line: "This app records your location when you log in and start a count." (under the PIN pad and on `/install`; no acknowledgment is stored).
 
 ### QR codes
 
@@ -190,6 +191,17 @@ Google Apps Script in a Google Sheet owned by the business account. An hourly ti
 - **Shell:** `(app)` layout calls `requireUser()` once, shows name and role, language switch, sign out, and a bottom nav from `visibleNav(role)`. Sign out revokes the session and clears the `session` cookie but keeps `device`. It first asks `getPendingCount()` (stub returning 0 until Sprint 6) and blocks with a message if counts are waiting.
 - **Icons are placeholders** (white "Y" on orange, `next/og`). Replace `src/components/AppIcon.tsx` with Gabe's logo later. No service worker yet.
 
+### As built in Sprint 3 (these refine the decisions above)
+
+- **Decision lives on the server.** The phone sends `{ kind: "fix", lat, lng, accuracy, timestamp }` or `{ kind: "error", error: DENIED | UNAVAILABLE | TIMEOUT }`. `src/lib/geo/fence.ts` (`evaluateFence`, pure) decides; any client "inside" flag is ignored. The client never receives the store's location, the radius or the distance.
+- **Reasons.** STAFF in order: store has no coordinates (UNAVAILABLE / NOT_CONFIGURED); no or malformed input (UNAVAILABLE / BAD_INPUT); browser said denied (DENIED); unavailable or timeout (UNAVAILABLE, detail TIMEOUT for a timeout); fix older than 2 min or more than 1 min in the future (UNAVAILABLE / STALE); `distance - accuracy <= radius` (OK); accuracy over 100 m and it would otherwise pass (UNAVAILABLE / POOR_ACCURACY); otherwise OUTSIDE. MANAGER and OWNER are always EXEMPT and allowed, and their location is kept when valid.
+- **Login order:** PIN, installed check, **fence**, device bind, session. A fence block is not a counted attempt and binds no device. A wrong PIN outside the fence still counts as a wrong PIN.
+- **Where checks are stored.** Blocked logins: `AuthAttempt` only, with the reading and the server's verdict, and a specific reason: `GEO_OUTSIDE`, `GEO_DENIED`, `GEO_UNAVAILABLE`, `GEO_POOR_ACCURACY`, `GEO_NOT_CONFIGURED`, `GEO_STALE`, `GEO_TIMEOUT`, `GEO_BAD_INPUT`. Successful logins: `AuthAttempt` plus a `GeoCheck` tied to the new session (created in the session transaction). Count-session start: one `GeoCheck` per call, allowed or not. The name-grid location check writes nothing.
+- **Name grid.** The page HTML holds only Manager and Owner names. Staff names are returned by the `checkLocation` action only when the server judges the reading OK. The seam for this is `listLoginUsers({ includeStaff })` plus `locateForLoginGrid`.
+- **Count start (Sprint 5 calls it).** `recordCountStartCheck(client, user, sessionId, rawInput)` in `src/lib/auth/geo.ts` returns `{ allowed, reason, detail, geoCheckId }`; Sprint 5 attaches `geoCheckId` to each entry and decides what "start" means (each tap of Start counting, or a time window). Nothing is re-checked mid-session. The Sprint 6 sync route should check that an entry's `geoCheckId` belongs to the same user and session.
+- **Store location.** `updateStoreGeo(client, actor, { lat, lng, radiusMeters })` is OWNER-only, validates (radius 25-1000 m), and writes a `store.geo.update` audit row with before and after. `npm run dev:store-geo` calls it on dev. There is no dev flag that bypasses the fence: move the dev store to where you are testing.
+- **Capture.** `src/lib/geo/client.ts`: `enableHighAccuracy`, 12 s timeout, `maximumAge: 0`, one coarser retry after a timeout. STAFF names tapped on the grid trigger a fresh reading so it is ready when the PIN is typed.
+
 ## 5. Data model (target end state)
 
 All business tables carry `storeId`.
@@ -200,7 +212,7 @@ All business tables carry `storeId`.
 - **Device**: id, userId, deviceIdHash, label (user agent hint), boundAt, lastSeenAt, revokedAt.
 - **Session**: id, userId, deviceId, tokenHash (sha256, unique), createdAt, lastSeenAt, expiresAt (the **absolute** expiry: 4:00 AM store time for STAFF, createdAt + 12h for MANAGER/OWNER; the 30-minute idle rule is computed from lastSeenAt), revokedAt.
 - **AuthAttempt**: id, storeId, userId?, deviceIdHash?, success, reason, geoLat?, geoLng?, geoAccuracy?, insideFence?, createdAt.
-- **GeoCheck**: id, userId, sessionId, lat?, lng?, accuracy?, insideFence, reason (OK / OUTSIDE / DENIED / UNAVAILABLE / EXEMPT), createdAt.
+- **GeoCheck**: id, userId, sessionId, lat?, lng?, accuracy?, insideFence, reason (OK / OUTSIDE / DENIED / UNAVAILABLE / EXEMPT), detail? (POOR_ACCURACY, NOT_CONFIGURED, STALE, TIMEOUT, BAD_INPUT, or null), createdAt.
 - **Location**: id, storeId, name, nameEs?, slug (unique per store), sortOrder, active (default true).
 - **Supplier**: id, storeId, name, kind (IN_STORE / ONLINE / DELIVERY), notes, active.
 - **enum Cadence**: WEEKLY, BIWEEKLY, MONTHLY. **enum OrderType**: AUTO, AS_NEEDED, TRACK_ONLY.
@@ -275,7 +287,7 @@ Done when: STAFF can't log in on a second device; lockout works and can't be exc
 
 ### Sprint 3 — Geofence
 
-1. Store geofence settings (Owner): "use my current location" button, radius, map preview (static map or plain coordinates; no paid map API).
+1. Store geofence settings. **Server function (`updateStoreGeo`) and the dev script land in Sprint 3; the Owner screen ("use my current location" button, radius, plain-coordinates preview, no paid map API) moves to Sprint 4.**
 2. Location capture at login and count-session start; `GeoCheck` rows; staff blocked outside the fence or when permission is denied, with clear en/es instructions for iPhone and Android.
 3. Login screen asks for location before showing names; off-site shows only Managers and Owner.
 
@@ -286,7 +298,7 @@ Done when: a staff login from outside the radius is refused, a Manager login fro
 1. Users: create, edit, role, PIN set/reset, unlock, reset device, deactivate (Manager limited to STAFF; Owner all).
 2. Locations, suppliers (with kind), products (all fields in section 4, alternates, reordering within a location).
 3. Review queue: every `needsReview` product with its reasons; clearing it sets the order type.
-4. Store settings: `showParToStaff`, time zone (display only), report schedule and recipients.
+4. Store settings: `showParToStaff`, time zone (display only), report schedule and recipients, and the **geofence screen** moved from Sprint 3 ("use my current location" button calling `updateStoreGeo`, radius 25-1000 m, plain-coordinates preview).
 5. QR sheet: printable page with one QR per location (deep links).
 6. All admin writes go through `AuditLog`.
 
@@ -345,7 +357,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 
 ## 8. Open questions
 
-- **Q1 — Outside the fence or location denied (STAFF):** this plan **blocks** counting. The alternative is to allow it and flag those counts as off-site in the log and email. Stephen's recommendation: block. Confirm before Sprint 3.
+- **Q1 — Outside the fence or location denied (STAFF):** settled in Sprint 3: **blocked** from logging in and from starting a count; counts are never accepted off-site and flagged.
 - **Q2 — showParToStaff:** waiting on Gabe; defaults to off and is a setting, so it doesn't block any sprint.
 - **Q3 — Report recipients and send time:** Gabe to confirm before Sprint 10.
 
@@ -358,7 +370,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
 | 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod has no seed until Sprint 10. Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
 | 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
-| 3 Geofence         | In progress | Task 1 done (GeoCheck.detail migration, fence.ts, fence-math checks). |
+| 3 Geofence         | Code complete, awaiting phone test | Tasks 1-4 done. Open: run the new section G of `docs/PHONE_TEST_CHECKLIST.md` on a Preview with the dev store location set (`npm run dev:store-geo`); confirm the iPhone and Android Settings steps and wording. Sprint 4 owns the Owner geofence screen. Merging applies the `GeoCheck.detail` migration to prod. |
 | 4 Admin            | Not started |       |
 | 5 Count screen     | Not started |       |
 | 6 Offline          | Not started |       |

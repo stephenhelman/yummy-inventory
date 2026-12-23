@@ -115,6 +115,22 @@ npm run dev:user -- --reset-device "Test Staff"
 - `--reset-device` revokes that user's devices and sessions, acting as the owner, and writes an audit row. The same phone can bind again afterward.
 - A name that already exists (any capitalization) is refused.
 
+## Setting the dev store location (Sprint 3)
+
+STAFF can only sign in inside the fence, and a store with no coordinates blocks every STAFF login. Until the Owner screen exists (Sprint 4), set it on dev with:
+
+```
+npm run dev:store-geo -- --lat 31.7619 --lng -106.485 [--radius 150]
+npm run dev:store-geo        # show the current setting
+```
+
+- Same guards as `dev:user`: the prod guard, refuses `VERCEL_ENV=production`, never accepts `--prod-confirm`.
+- It acts as the Owner, so each change is audited (`store.geo.update`).
+- Radius is a whole number from 25 to 1000 meters.
+- There is no setting that skips the fence. To test from your desk or home, set the store to your own coordinates, then set the shop's later.
+- `npm run db:reset:dev` clears the location (the seed leaves it unset), so set it again afterwards.
+- Real coordinates for the shop go in only through the Owner screen (Sprint 4) on prod. Prod is never touched by these scripts.
+
 ## Rules to remember
 
 - `prisma migrate dev` and `db push` only ever run against dev (locally). Resetting dev goes only through `npm run db:reset:dev`. If unsure which database a command targets, stop and check `.env`.

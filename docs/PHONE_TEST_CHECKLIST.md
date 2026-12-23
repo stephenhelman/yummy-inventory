@@ -29,6 +29,21 @@ Run on a **Vercel Preview** (HTTPS, Deployment Protection off for Previews, read
 3. Sign out: returns to login. Sign back in: same phone is accepted (device kept).
 4. Next morning after 4:00 AM store time: STAFF session is expired and asks for the PIN.
 
+## G. Location (Sprint 3)
+Setup: on dev, set the store location to the spot you will test from, for example `npm run dev:store-geo -- --lat <lat> --lng <lng> --radius 150`. Read coordinates from your phone's maps app while standing there. Re-run it with the shop's coordinates when you move to the shop. Create a STAFF user with `npm run dev:user` if you have not.
+
+1. **Inside the shop (or your test spot):** open the installed app. You see "Checking your location…", then the full name grid including staff. Tap the STAFF name, enter the PIN: signs in. Under the keypad you see the line about your location being recorded.
+2. **Parking lot or just outside the radius:** only Manager and Owner names are shown, with "You are not at the shop". Walk in and tap Try again: staff names appear.
+3. **At home:** staff are blocked; a MANAGER still signs in (6 dots) with location on or off.
+4. **Permission denied:** turn location off for the app (or tap Don't Allow). The "Location is turned off" panel shows. Follow the steps shown for your phone, turn it on, tap Try again. Check that the steps match your real Settings screens and write down any wording that is wrong.
+5. **Precise Location off (iPhone) or approximate only (Android):** expect "We couldn't get an exact location. Step near the door or a window and tap Try again." Turn precise location on and retry.
+6. **Inside the walk-in freezer:** opening the app cold there should block (no GPS signal). A session already signed in at the door keeps working.
+7. **iPhone installed app:** close and reopen it from the Home Screen. Does it ask for location again each launch? Is the Settings entry named "Yummy Inventory" or only "Safari Websites"?
+8. **Location Services off entirely:** expect the unavailable or turned-off message, not a crash.
+9. **Spanish:** switch to Español and read every location message once.
+10. **Store not set:** run `npm run dev:store-geo` with no arguments to see the setting; clearing is not supported, so use a fresh `npm run db:reset:dev` to see "The shop location is not set yet".
+11. **Log check (computer):** after the tests, the blocked attempts show reasons like GEO_OUTSIDE, GEO_DENIED, GEO_POOR_ACCURACY in `AuthAttempt` on dev.
+
 ## F. Report back
 - iOS version, phone model, Android version and browser.
 - Anything that looked cut off under the notch or home bar, hard to tap, or untranslated.
