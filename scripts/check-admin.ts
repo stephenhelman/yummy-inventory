@@ -31,7 +31,7 @@ async function main() {
   await assertNotProd(process.argv);
   const { db } = await import("../src/lib/db");
   const products = await import("../src/lib/admin/products");
-  const { saveProductChanges, toFormState, loadReviewOrder, reviewPosition, resumeId, PRODUCT_INCLUDE } = products;
+  const { saveProductChanges, toFormState, loadReviewOrder, reviewPosition, resumeId, PRODUCT_INCLUDE, createProductRecord, moveProduct, loadProductList, blankFormState } = products;
 
   // ---------- target <-> par ----------
   check("par: target x packSize, rounded to 3 decimals", () => {
@@ -530,6 +530,79 @@ async function main() {
       db,
     );
     assert(asManager.ok && asManager.data.changed, "MANAGER may save");
+  });
+
+  check("db: a product that is out of the review queue cannot be saved half-finished", async () => {
+    const p = await mkProduct({ needsReview: false, reviewReasons: [], orderType: "AUTO", countUnit: "bags", packSize: "12", par: "24", suppliers: [{ supplierId: s1.id, isPrimary: true }] });
+    await save(p.id, { notes: "fine" });
+    const err = await expectCode(save(p.id, { primarySupplierId: "" }), "INVALID", "AUTO without a supplier");
+    eq(((err as ActionError).issues ?? []).map((i) => i.code).join(), "PRIMARY_SUPPLIER_REQUIRED", "says what is missing");
+    eq((await db.productSupplier.count({ where: { productId: p.id } })), 1, "supplier link untouched");
+    await save(p.id, { orderType: "TRACK_ONLY", primarySupplierId: "" });
+    eq((await db.product.findUniqueOrThrow({ where: { id: p.id } })).orderType, "TRACK_ONLY", "TRACK_ONLY needs only a count unit");
+  });
+
+  check("db: Add product is strict, appends to its location, is not in review, and writes product.create", async () => {
+    const blank = blankFormState(locA.id);
+    await expectCode(createProductRecord(ownerCtx(), { form: blank }), "INVALID", "blank form");
+    const before = await db.product.count({ where: { locationId: locA.id } });
+    const form = { ...blank, name: "zz-adm-created", orderUnit: "cases", countUnit: "bags", packSize: "12", target: "2", primarySupplierId: s1.id };
+    const r = await createProductRecord(ownerCtx(), { form });
+    const row = await db.product.findUniqueOrThrow({ where: { id: r.id }, include: PRODUCT_INCLUDE });
+    eq(row.needsReview, false, "not in review");
+    eq(row.reviewReasons.length, 0, "no reasons");
+    eq(row.par?.toString(), "24", "2 x 12");
+    eq(row.sortOrder, before + 1, "appended");
+    eq(row.suppliers.length, 1, "supplier");
+    assert(await dense(locA.id), "still dense");
+    const [log] = await audits(r.id);
+    eq(log.action, "product.create", "audit action");
+    eq((log.after as { name: string }).name, "zz-adm-created", "audit after");
+    await expectCode(createProductRecord(ownerCtx(), { form: { ...form, name: "zz-adm-x", locationId: locOff.id } }), "INVALID", "inactive location");
+    await expectCode(createProductRecord(ownerCtx(), { form: { ...form, name: "zz-adm-y", primarySupplierId: "nope" } }), "INVALID", "unknown supplier");
+    eq(await db.product.count({ where: { locationId: locA.id } }), before + 1, "failed adds wrote nothing");
+    const parallel = await Promise.all([1, 2, 3].map((n) => createProductRecord(ownerCtx(), { form: { ...form, name: `zz-adm-par-${n}` } })));
+    assert(parallel.length === 3 && (await dense(locA.id)), "three adds at once leave positions dense and unique");
+  });
+
+  check("db: reordering swaps neighbours, stops at the ends, keeps positions dense, never bumps version stamps", async () => {
+    const x1 = await mkProduct({ locationId: locB.id });
+    const x2 = await mkProduct({ locationId: locB.id });
+    const x3 = await mkProduct({ locationId: locB.id });
+    const order = async () => (await db.product.findMany({ where: { locationId: locB.id }, orderBy: { sortOrder: "asc" }, select: { id: true } })).map((r) => r.id);
+    const base = await order();
+    const stamp0 = (await load(x2.id)).updatedAt.getTime();
+    const down = await moveProduct(ownerCtx(), { productId: x1.id, direction: "down" });
+    eq(down.moved, true, "moved");
+    const o1 = await order();
+    eq(o1.indexOf(x1.id), base.indexOf(x1.id) + 1, "x1 went down one");
+    eq(o1.indexOf(x2.id), base.indexOf(x2.id) - 1, "x2 went up one");
+    eq((await load(x2.id)).updatedAt.getTime(), stamp0, "no version bump");
+    assert(await dense(locB.id), "dense");
+    const up = await moveProduct(ownerCtx(), { productId: x1.id, direction: "up" });
+    eq(up.moved, true, "moved back");
+    eq((await order()).join(), base.join(), "back where it started");
+    const last = base[base.length - 1];
+    eq((await moveProduct(ownerCtx(), { productId: last, direction: "down" })).moved, false, "last cannot go down");
+    eq((await moveProduct(ownerCtx(), { productId: base[0], direction: "up" })).moved, false, "first cannot go up");
+    await expectCode(moveProduct(ownerCtx(), { productId: x3.id, direction: "sideways" }), "INVALID", "bad direction");
+    await expectCode(moveProduct(ownerCtx(), { productId: "nope", direction: "up" }), "NOT_FOUND", "unknown product");
+    // two people pressing at once: still a permutation with unique positions
+    await Promise.all([moveProduct(ownerCtx(), { productId: x1.id, direction: "down" }), moveProduct(ownerCtx(), { productId: x2.id, direction: "down" }), moveProduct(ownerCtx(), { productId: x3.id, direction: "up" })]);
+    assert(await dense(locB.id), "dense after concurrent moves");
+    eq((await order()).slice().sort().join(), base.slice().sort().join(), "same products, none lost");
+    const log = await audits(x1.id);
+    assert(log.some((l) => l.action === "product.reorder"), "reorder is audited");
+  });
+
+  check("db: the products list is grouped by location in shop order and keeps inactive products in place", async () => {
+    const inactive = await mkProduct({ locationId: locA.id, active: false });
+    const groups = await loadProductList(db, store.id);
+    const idx = (name: string) => groups.findIndex((g) => g.locationName === name);
+    assert(idx("zz-adm-A") > 0 && idx("zz-adm-A") < idx("zz-adm-B"), "locations in shop order, test ones last");
+    const g = groups[idx("zz-adm-A")];
+    assert(g.products.some((p) => p.id === inactive.id && p.active === false), "inactive product still listed");
+    assert(groups.some((x) => x.locationName === "zz-adm-Off" && !x.locationActive), "inactive location still listed");
   });
 
   // ---------- run ----------

@@ -17,9 +17,11 @@ interface Props {
   options: FormOptions;
   issues: Issue[];
   disabled?: boolean;
+  /** Hide the Active switch (a new product is always active). */
+  hideActive?: boolean;
 }
 
-export function ProductForm({ value, onChange, options, issues, disabled }: Props) {
+export function ProductForm({ value, onChange, options, issues, disabled, hideActive }: Props) {
   const t = useTranslations("admin");
   const id = useId();
   const set = <K extends keyof ProductFormState>(key: K, v: ProductFormState[K]) => onChange({ ...value, [key]: v });
@@ -218,6 +220,7 @@ export function ProductForm({ value, onChange, options, issues, disabled }: Prop
           <Err field="notes" />
         </div>
 
+        {!hideActive && (
         <label className={styles.switchRow}>
           <input type="checkbox" checked={value.active} onChange={(e) => set("active", e.target.checked)} />
           <span>
@@ -225,6 +228,7 @@ export function ProductForm({ value, onChange, options, issues, disabled }: Prop
             <span className={styles.choiceText}>{t("form.activeHint")}</span>
           </span>
         </label>
+        )}
       </fieldset>
     </div>
   );

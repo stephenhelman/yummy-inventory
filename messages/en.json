@@ -273,6 +273,31 @@
       "startOver": "Go through them again",
       "noProductsTitle": "No products yet",
       "noProductsText": "Add products first, then come back to review them."
+    },
+    "products": {
+      "metaTitle": "Products",
+      "title": "Products",
+      "toAdmin": "Admin",
+      "search": "Search products",
+      "add": "Add product",
+      "addHere": "Add a product to {location}",
+      "count": "{count, plural, one {# product} other {# products}}",
+      "flaggedCount": "{count} in review",
+      "empty": "Nothing here yet.",
+      "noMatch": "No product matches that.",
+      "inReview": "In review",
+      "inactive": "Inactive",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "back": "Products",
+      "newTitle": "New product",
+      "editTitle": "Edit product",
+      "create": "Add product",
+      "save": "Save changes",
+      "saved": "Saved.",
+      "stillNeeded": "Still needed before this can be saved:",
+      "stillInReview": "This product is still in the review queue. You can save it unfinished here, or finish it in review mode.",
+      "openInReview": "Finish it in review mode"
     }
   }
 }

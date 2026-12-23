@@ -233,6 +233,12 @@ export async function saveProductChanges(ctx: AdminContext, args: SaveArgs): Pro
     })) as ProductRow | null;
     if (!current) throw new ActionError("NOT_FOUND");
     if (current.updatedAt.getTime() !== version.getTime()) throw new ConflictError();
+    // A product that is out of the review queue must stay valid: it feeds the order email. Only flagged
+    // products may be saved half-finished.
+    if (!current.needsReview && !args.clear) {
+      const missing = reviewIssues(input);
+      if (missing.length > 0) throw new ActionError("INVALID", undefined, missing);
+    }
 
     // The things it points at must exist in this store (and a new location must be active).
     const issues: Issue[] = [];
@@ -325,6 +331,175 @@ export async function saveProductChanges(ctx: AdminContext, args: SaveArgs): Pro
   const order = await loadReviewOrder(ctx.db, actor.storeId);
   const pos = reviewPosition(order, productId);
   return { ...result, nextId: pos?.nextId ?? null, left: order.filter((p) => p.needsReview).length };
+}
+
+// ---------- creating, reordering, listing ----------
+
+export interface CreateResult {
+  id: string;
+  version: string;
+}
+
+/**
+ * A new product, added by hand. It is complete by construction (the strict rules apply), so it is NOT in the
+ * review queue. It goes at the end of its location. Audit row `product.create`.
+ */
+export async function createProductRecord(ctx: AdminContext, args: { form: unknown }): Promise<CreateResult> {
+  const { actor } = ctx;
+  const parsed = parseProductInput(args.form);
+  if (!parsed.ok) throw new ActionError("INVALID", undefined, parsed.issues);
+  const input = parsed.value;
+  const missing = reviewIssues(input);
+  if (missing.length > 0) throw new ActionError("INVALID", undefined, missing);
+
+  return ctx.db.$transaction(async (tx) => {
+    const issues: Issue[] = [];
+    const loc = await tx.location.findFirst({ where: { id: input.locationId, storeId: actor.storeId, active: true }, select: { id: true } });
+    if (!loc) issues.push({ field: "locationId", code: "LOCATION_REQUIRED" });
+    const supplierIds = [...(input.primarySupplierId ? [input.primarySupplierId] : []), ...input.alternateSupplierIds];
+    if (supplierIds.length > 0) {
+      const found = await tx.supplier.count({ where: { id: { in: supplierIds }, storeId: actor.storeId } });
+      if (found !== supplierIds.length) issues.push({ field: "primarySupplierId", code: "SUPPLIER_NOT_FOUND" });
+    }
+    const par = resolvePar({ par: null, packSize: null }, { target: input.target, packSize: input.packSize });
+    if (!par.ok) issues.push({ field: "target", code: par.code });
+    if (issues.length > 0 || !par.ok) throw new ActionError("INVALID", undefined, issues);
+
+    // Lock the location so two adds cannot take the same position.
+    await tx.$queryRaw`SELECT id FROM "Location" WHERE id = ${input.locationId} FOR UPDATE`;
+    const max = await tx.product.aggregate({ where: { locationId: input.locationId }, _max: { sortOrder: true } });
+    const suppliers = [
+      ...(input.primarySupplierId ? [{ supplierId: input.primarySupplierId, isPrimary: true }] : []),
+      ...input.alternateSupplierIds.map((supplierId) => ({ supplierId, isPrimary: false })),
+    ];
+    const created = await tx.product.create({
+      data: {
+        storeId: actor.storeId,
+        locationId: input.locationId,
+        name: input.name,
+        nameEs: input.nameEs,
+        sortOrder: (max._max.sortOrder ?? 0) + 1,
+        orderUnit: input.orderUnit,
+        countUnit: input.countUnit,
+        packSize: input.packSize === null ? null : input.packSize.toString(),
+        par: par.par === null ? null : par.par.toString(),
+        cadence: input.cadence,
+        orderType: input.orderType,
+        notes: input.notes,
+        active: input.active,
+        needsReview: false,
+        reviewReasons: [],
+        suppliers: { create: suppliers },
+      },
+      include: PRODUCT_INCLUDE,
+    });
+    await writeAudit(tx, {
+      storeId: actor.storeId,
+      userId: actor.id,
+      action: "product.create",
+      entityType: "Product",
+      entityId: created.id,
+      after: snapshot(created as unknown as ProductRow),
+    });
+    return { id: created.id, version: created.updatedAt.toISOString() };
+  });
+}
+
+export type MoveDirection = "up" | "down";
+
+/**
+ * Swap a product with its neighbour in the same location. The Location row is locked, so two people moving
+ * things at once cannot produce duplicate positions, and the swap is one statement (sortOrder stays dense).
+ * Raw SQL: the products' updatedAt does not change, so reordering never causes a false edit conflict.
+ */
+export async function moveProduct(ctx: AdminContext, args: { productId: unknown; direction: unknown }): Promise<{ moved: boolean }> {
+  const { actor } = ctx;
+  if (typeof args.productId !== "string" || args.productId === "") throw new ActionError("NOT_FOUND");
+  if (args.direction !== "up" && args.direction !== "down") throw new ActionError("INVALID");
+  const direction: MoveDirection = args.direction;
+  const productId = args.productId;
+
+  return ctx.db.$transaction(async (tx) => {
+    const found = await tx.product.findFirst({ where: { id: productId, storeId: actor.storeId }, select: { locationId: true } });
+    if (!found) throw new ActionError("NOT_FOUND");
+    await tx.$queryRaw`SELECT id FROM "Location" WHERE id = ${found.locationId} FOR UPDATE`;
+    // Read the position AFTER taking the lock.
+    const me = await tx.product.findFirst({ where: { id: productId, locationId: found.locationId }, select: { id: true, sortOrder: true } });
+    if (!me) throw new ActionError("NOT_FOUND");
+    const neighbour = await tx.product.findFirst({
+      where: { locationId: found.locationId, sortOrder: direction === "up" ? { lt: me.sortOrder } : { gt: me.sortOrder } },
+      orderBy: { sortOrder: direction === "up" ? "desc" : "asc" },
+      select: { id: true, sortOrder: true },
+    });
+    if (!neighbour) return { moved: false };
+    await tx.$executeRaw`
+      UPDATE "Product"
+      SET "sortOrder" = CASE WHEN id = ${me.id} THEN ${neighbour.sortOrder}::int ELSE ${me.sortOrder}::int END
+      WHERE id IN (${me.id}, ${neighbour.id})`;
+    await writeAudit(tx, {
+      storeId: actor.storeId,
+      userId: actor.id,
+      action: "product.reorder",
+      entityType: "Product",
+      entityId: me.id,
+      before: { sortOrder: me.sortOrder, swappedWith: neighbour.id },
+      after: { sortOrder: neighbour.sortOrder, swappedWith: neighbour.id },
+    });
+    return { moved: true };
+  });
+}
+
+export interface ProductListItem {
+  id: string;
+  name: string;
+  nameEs: string | null;
+  active: boolean;
+  needsReview: boolean;
+  orderType: string;
+}
+
+export interface ProductListGroup {
+  locationId: string;
+  locationName: string;
+  locationActive: boolean;
+  products: ProductListItem[];
+}
+
+/** Every product (active or not) grouped by location, both in shop order. Inactive products keep their place. */
+export async function loadProductList(client: DbClient, storeId: string): Promise<ProductListGroup[]> {
+  const locations = await client.location.findMany({
+    where: { storeId },
+    orderBy: { sortOrder: "asc" },
+    select: {
+      id: true,
+      name: true,
+      active: true,
+      products: {
+        orderBy: { sortOrder: "asc" },
+        select: { id: true, name: true, nameEs: true, active: true, needsReview: true, orderType: true },
+      },
+    },
+  });
+  return locations.map((l) => ({ locationId: l.id, locationName: l.name, locationActive: l.active, products: l.products }));
+}
+
+/** A blank form for "Add product". */
+export function blankFormState(locationId: string): ProductFormState {
+  return {
+    name: "",
+    nameEs: "",
+    locationId,
+    orderUnit: "",
+    countUnit: "",
+    packSize: "",
+    target: "",
+    cadence: "WEEKLY",
+    orderType: "AUTO",
+    primarySupplierId: "",
+    alternateSupplierIds: [],
+    notes: "",
+    active: true,
+  };
 }
 
 /** Database client type accepted by the readers above (the real client or a transaction). */

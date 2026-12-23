@@ -273,6 +273,31 @@
       "startOver": "Repasarlos otra vez",
       "noProductsTitle": "Aún no hay productos",
       "noProductsText": "Agrega productos primero y luego vuelve a revisarlos."
+    },
+    "products": {
+      "metaTitle": "Productos",
+      "title": "Productos",
+      "toAdmin": "Admin",
+      "search": "Buscar productos",
+      "add": "Agregar producto",
+      "addHere": "Agregar un producto a {location}",
+      "count": "{count, plural, one {# producto} other {# productos}}",
+      "flaggedCount": "{count} en revisión",
+      "empty": "Todavía no hay nada aquí.",
+      "noMatch": "Ningún producto coincide.",
+      "inReview": "En revisión",
+      "inactive": "Inactivo",
+      "moveUp": "Subir {name}",
+      "moveDown": "Bajar {name}",
+      "back": "Productos",
+      "newTitle": "Producto nuevo",
+      "editTitle": "Editar producto",
+      "create": "Agregar producto",
+      "save": "Guardar cambios",
+      "saved": "Guardado.",
+      "stillNeeded": "Falta esto antes de poder guardar:",
+      "stillInReview": "Este producto sigue en la cola de revisión. Puedes guardarlo sin terminar aquí, o terminarlo en el modo de revisión.",
+      "openInReview": "Terminarlo en el modo de revisión"
     }
   }
 }
