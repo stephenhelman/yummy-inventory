@@ -111,7 +111,7 @@ Deny by default. Every page, server action and route handler goes through one gu
 - Session tokens are 32 random bytes, stored as SHA-256 hashes (not bcrypt). Cookie is httpOnly, secure, `sameSite=lax`, host-only (no hard-coded domain).
 - There is a visible Log out button. Logging out with unsynced offline counts is blocked until they sync, with a clear message.
 - **STAFF must use the installed Home Screen app.** On iOS the Safari tab and the Home Screen app have separate storage and cookies, so the same phone would look like two devices, and Safari deletes storage after 7 days without use unless the app is installed. Staff login only works in installed mode (`display-mode: standalone` / `navigator.standalone`). In a browser tab, staff see step-by-step "Add to Home Screen" instructions (iPhone and Android, en/es) instead of the PIN pad. The device ID is created inside the installed app. MANAGER and OWNER may use a normal browser.
-- QR codes open the browser, not the installed app (an iOS limitation). They are used for first-time setup and install instructions. Inside the installed app, staff pick a location from a list.
+- QR codes open the browser, not the installed app (an iOS limitation), so a QR cannot take staff to a screen inside the app. There is **one** QR code, to `/install`, used for first-time setup. Inside the installed app, staff pick a location from a list.
 - **Session cookie and offline grace:** the session cookie's max age is the session expiry plus 48 hours. The server enforces the real expiry everywhere except `POST /api/counts/sync`, which accepts entries from an expired (not revoked) session when `countedAt` is before that session's `expiresAt`, within 48 hours. The session token itself is the proof. Expired sessions are kept (not deleted) for this window.
 - Designed to be reused later by a time clock: devices and sessions are not inventory-specific.
 
@@ -128,7 +128,7 @@ Deny by default. Every page, server action and route handler goes through one gu
 
 ### QR codes
 
-QR codes are plain deep links for convenience only. They carry no secret. `/count?loc=<locationSlug>` opens the count screen for that location after login. The Owner can print a QR sheet (one per location) from the admin screen. Security comes from name + PIN + device + geofence, not the QR code.
+There is **one** QR code, on a printable sheet headed "Yummy Inventory — staff setup" (en/es), pointing to `/install` on the production address. It opens the install instructions in the browser, because an installed app cannot be opened from a QR code. It carries no secret and no location link. The Owner prints it from `/settings/qr`; on a Preview deployment the sheet warns that the code points to a Preview address. Security comes from name + PIN + device + geofence, not the QR code.
 
 ### Measuring and ordering
 
@@ -139,7 +139,8 @@ Order quantity = `ceil(max(par - onHand, 0) / packSize)` in order units.
 - A product is only included in a report when its cadence is due (based on `lastOrderedAt`) and it is AUTO.
 - AS_NEEDED products appear in a separate "Check these" section with their latest count.
 - TRACK_ONLY products are counted and logged but never ordered.
-- Products with `needsReview = true` are forced to TRACK_ONLY until a Manager clears them.
+- **Hard rule for Sprint 7: a product with `needsReview = true` NEVER appears in the order email** (not in "to buy", not in "check these"), whatever its `orderType`. Such products appear only in a "still in review" count. `orderType` is stored freely while `needsReview` is true (so a half-finished review keeps the reviewer's choice); it takes effect only after a Manager clears the flag with "Looks good".
+- **Target and par.** The product form edits the **target in buy units**; `par = target x packSize` (count units, `packSize` missing counts as 1), recomputed only when the target or pack size changes. An unreviewed imported product (for example par 4, orderUnit "cases", no packSize) therefore already reads as "target 4 cases".
 - "On hand" for a report = the latest non-superseded count per product within the report period, by `countedAt`. A product with no count in the period goes in "Not counted", never treated as zero.
 - Staff may enter full order units plus loose count units (for example, 2 cases + 5 tubs) when a product has `packSize`. Stored as one quantity in count units.
 - `showParToStaff` (store setting, default **false**): staff do not see par on the count screen unless the Owner turns it on.
@@ -206,24 +207,26 @@ Google Apps Script in a Google Sheet owned by the business account. An hourly ti
 
 All business tables carry `storeId`.
 
-- **Store**: id, name, timezone (default `America/Denver`), geoLat, geoLng, geoRadiusMeters (default 150), showParToStaff (default false), createdAt.
+- **Store**: id, name, timezone (default `America/Denver`), geoLat, geoLng, geoRadiusMeters (default 150), showParToStaff (default false), createdAt, updatedAt.
 - **enum Role**: STAFF, MANAGER, OWNER.
 - **User**: id, storeId, name, role, pinHash, pinAttempts, pinLockedUntil, pinLastFailedAt (nullable; a wrong PIN counts as attempt 1 when the last failure is null or over 24h old), locale (default `en`), active, deactivatedAt, createdAt, updatedAt.
 - **Device**: id, userId, deviceIdHash, label (user agent hint), boundAt, lastSeenAt, revokedAt.
 - **Session**: id, userId, deviceId, tokenHash (sha256, unique), createdAt, lastSeenAt, expiresAt (the **absolute** expiry: 4:00 AM store time for STAFF, createdAt + 12h for MANAGER/OWNER; the 30-minute idle rule is computed from lastSeenAt), revokedAt.
 - **AuthAttempt**: id, storeId, userId?, deviceIdHash?, success, reason, geoLat?, geoLng?, geoAccuracy?, insideFence?, createdAt.
 - **GeoCheck**: id, userId, sessionId, lat?, lng?, accuracy?, insideFence, reason (OK / OUTSIDE / DENIED / UNAVAILABLE / EXEMPT), detail? (POOR_ACCURACY, NOT_CONFIGURED, STALE, TIMEOUT, BAD_INPUT, or null), createdAt.
-- **Location**: id, storeId, name, nameEs?, slug (unique per store), sortOrder, active (default true).
-- **Supplier**: id, storeId, name, kind (IN_STORE / ONLINE / DELIVERY), notes, active.
+- **Location**: id, storeId, name, nameEs?, slug (unique per store), sortOrder, active (default true), updatedAt.
+- **Supplier**: id, storeId, name, kind (IN_STORE / ONLINE / DELIVERY), notes, active, updatedAt.
 - **enum Cadence**: WEEKLY, BIWEEKLY, MONTHLY. **enum OrderType**: AUTO, AS_NEEDED, TRACK_ONLY.
 - **Product**: id, storeId, name, nameEs?, locationId, sortOrder, orderUnit?, countUnit?, packSize? (Decimal 10,3), par? (Decimal 10,3), cadence, orderType, lastOrderedAt?, cloverItemId?, notes?, needsReview, reviewReasons[], active, createdAt, updatedAt.
 - **ProductSupplier**: productId, supplierId, isPrimary (composite key).
 - **CountEntry** (append-only): id, clientId (unique), storeId, productId, userId, sessionId, geoCheckId?, quantity? (Decimal 10,3, count units; null when notCounted), notCounted, supersedesId? (unique, so corrections form one linear chain), countedAt, receivedAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
 - **AuditLog** (append-only): id, storeId, userId?, action, entityType, entityId, before?, after?, createdAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
-- **ReportSettings**: storeId (unique), sendDay (0 = Sunday), sendHour, sendMinute, recipients[], active.
+- **ReportSettings**: storeId (unique), sendDay (0 = Sunday), sendHour, sendMinute, recipients[], active, updatedAt.
 - **SentReport**: id, storeId, periodStart, periodEnd, payload (JSON), status (BUILT / SENT / FAILED), triggeredBy (SCHEDULE / MANUAL), triggeredByUserId?, builtAt, sentAt?.
 
-Conventions (as built in Sprint 1): string cuid ids; every foreign key is `onDelete: Restrict` except `ProductSupplier` (Cascade); nothing is hard-deleted in the app. App-level rules the database does not enforce: exactly one primary supplier per product; `notCounted` implies `quantity` is null; `needsReview` implies `orderType` TRACK_ONLY. The init migration also adds triggers that make `CountEntry` and `AuditLog` append-only.
+`updatedAt` on `Store`, `Location`, `Supplier` and `ReportSettings` (Sprint 4 migration) exists for edit-conflict checks: an admin save sends the `updatedAt` it loaded and is refused if the row changed since.
+
+Conventions (as built in Sprint 1): string cuid ids; every foreign key is `onDelete: Restrict` except `ProductSupplier` (Cascade); nothing is hard-deleted in the app. App-level rules the database does not enforce: exactly one primary supplier per product; `notCounted` implies `quantity` is null; `needsReview` is enforced by the report engine, not by a stored `orderType` (see section 4: needsReview products never appear in the order email). The init migration also adds triggers that make `CountEntry` and `AuditLog` append-only.
 
 ---
 
@@ -239,7 +242,7 @@ Source: `data/seed/inventory.csv` (Gabe's export; first row is a title, second i
 - The "Chicken Ramen Noodles" row has a tab inside the place field: split, parse, flag.
 - Trailing "\*" on a supplier is stripped and noted.
 - Creates the store, one OWNER "Gabe" (PIN from `SEED_OWNER_PIN`), default ReportSettings (Sunday 20:00, inactive, no recipients).
-- Refuses to run if products exist unless `--force`. Prints a review report: product count per location, supplier list, and every flagged product with reasons.
+- Refuses to run if products exist unless `--force`. **Against prod, `--force` is impossible**: the seed refuses `--force` together with `--prod-confirm`, and refuses any prod run if the target already has products, locations or suppliers. Prod is seeded once, at the end of Sprint 4 (see `docs/PROD_SEED.md`), and the review happens in prod. Prints a review report: product count per location, supplier list, and every flagged product with reasons.
 
 ### As built in Sprint 1 (these refine the rules above)
 
@@ -293,16 +296,19 @@ Done when: STAFF can't log in on a second device; lockout works and can't be exc
 
 Done when: a staff login from outside the radius is refused, a Manager login from anywhere works, and every check is logged.
 
-### Sprint 4 — Admin
+### Sprint 4 — Admin and Review mode
 
-1. Users: create, edit, role, PIN set/reset, unlock, reset device, deactivate (Manager limited to STAFF; Owner all).
-2. Locations, suppliers (with kind), products (all fields in section 4, alternates, reordering within a location).
-3. Review queue: every `needsReview` product with its reasons; clearing it sets the order type.
-4. Store settings: `showParToStaff`, time zone (display only), report schedule and recipients, and the **geofence screen** moved from Sprint 3 ("use my current location" button calling `updateStoreGeo`, radius 25-1000 m, plain-coordinates preview).
-5. QR sheet: printable page with one QR per location (deep links).
-6. All admin writes go through `AuditLog`.
+Order of work: (1) foundation (`updatedAt` migration, `adminAction`, shared rules, hub, `check:admin`); (2) **Review mode** and the shared `ProductForm`; (3) products list, editor, reorder and move; (4) locations and suppliers; (5) users and "Change my PIN"; (6) store settings, the geofence screen and the QR sheet; (7) prod-seed guards and docs; (8) the prod seed procedure and `smoke:prod`.
 
-Done when: Gabe could clear the full review queue on his phone.
+1. **Review mode** (Manager and up, `/admin/review`): the 208 imported products reviewed on one phone, inside the app. One product per screen, in shop order (location `sortOrder`, then product `sortOrder`), Back / Next, resuming at the first unreviewed product. Shows the product's `reviewReasons` as plain-language en/es sentences plus the original spreadsheet text kept in `notes`. Editable: name, Spanish name, location, orderUnit, countUnit, packSize, target in buy units (stored as par = target x packSize), cadence, order type, primary and alternate suppliers, notes, active. "Looks good" validates, clears `needsReview` and `reviewReasons`, writes an `AuditLog` row with before and after, and goes to the next product. Validation: AUTO needs countUnit, packSize, target > 0 and a primary supplier; AS_NEEDED needs countUnit and a primary supplier; TRACK_ONLY needs only countUnit; what is missing is shown in plain words. "Save" (and Back/Next on a changed form) is lenient and keeps the product in the queue. A progress line reads "143 left · Kitchen Area". Built for a phone held by two people: big targets, nothing behind hover, no tables. A review-screen heartbeat keeps the 30-minute idle timeout from ending a long discussion (only while there was recent input).
+2. **Users:** create, edit, role (Owner only), language, PIN set/reset, unlock, reset device, deactivate (Manager limited to STAFF via `canManage`; the last active Owner and yourself are protected). **Change my PIN** (current PIN + new PIN twice) for everyone, so Gabe replaces the seeded PIN.
+3. **Locations, suppliers (with kind), products** (list, editor, add, deactivate, reorder within a location with up/down buttons kept dense, move between locations). Edit conflicts are caught with `updatedAt`.
+4. **Store settings (Owner, `/settings`):** `showParToStaff`, time zone (display only), report schedule and recipients (stored for Sprint 7), and the **geofence screen** ("Use my current location" shows the reading's accuracy and refuses to save above `MAX_ACCURACY_METERS`; radius; plain coordinates; calls `updateStoreGeo`).
+5. **QR sheet (Owner, `/settings/qr`):** one QR code to `/install`, headed "Yummy Inventory — staff setup" (en/es), printable.
+6. **Prod is seeded at the end of Sprint 4** (moved from Sprint 10) so the review is done in prod and not lost. Stephen runs it, never Claude: `docs/PROD_SEED.md` is the procedure, followed by a smoke check (`/status`, owner login, product count 208). `--force` is impossible against prod (section 6). Post-seed: log in as the seeded owner, create the second OWNER account, and Gabe changes his PIN; each person reviews under their own account so the audit log is accurate.
+7. All admin writes go through `AuditLog`.
+
+Done when: prod is seeded and smoke-checked, and Gabe could clear the review queue on his phone. (Reviewing on dev is rehearsal only; dev data does not carry to prod.)
 
 ### Sprint 5 — Count screen (online)
 
@@ -324,7 +330,7 @@ Done when: every scenario in the test script passes on an iPhone and an Android 
 
 ### Sprint 7 — Report engine
 
-1. Order calculation per section 4 (cadence, order type, packSize rounding, primary supplier grouping, "Check these", "Not counted", who counted).
+1. Order calculation per section 4 (cadence, order type, packSize rounding, primary supplier grouping, "Check these", "Not counted", who counted). **Products with `needsReview = true` never appear in the order email**, whatever their `orderType`; they only add to a "still in review" count.
 2. `GET /api/report/due` (secret-protected, store-time-zone aware, builds once per period), `POST /api/report/result`.
 3. In-app Preview and Send now (Manager+); `lastOrderedAt` updated when a report is marked sent.
 4. HTML email template (en; plain-text fallback).
@@ -348,8 +354,8 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 
 ### Sprint 10 — Launch
 
-1. `migrate deploy` to prod via a production deploy; seed prod once.
-2. Review session with Gabe: clear the review queue, confirm units and par, add staff, set the geofence at the shop, print QR codes.
+1. Production deploy (`migrate deploy`). Prod was already seeded at the end of Sprint 4.
+2. With Gabe: confirm the review queue is clear (it is done in prod in Sprint 4), add staff, set the geofence at the shop, print the QR sheet.
 3. Field test: one full count with real staff, including the walk-in with no signal.
 4. Enable the report schedule; transfer the Apps Script Sheet; `docs/HANDOFF.md` for Gabe (plain language).
 
@@ -370,8 +376,8 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | 0 Foundation       | Done        | Preview and Production both show "database: ok"; Production build logged "No pending migrations". |
 | 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod has no seed until Sprint 10. Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
 | 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
-| 3 Geofence         | Code complete, awaiting phone test | Tasks 1-4 done. Open: run the new section G of `docs/PHONE_TEST_CHECKLIST.md` on a Preview with the dev store location set (`npm run dev:store-geo`); confirm the iPhone and Android Settings steps and wording. Sprint 4 owns the Owner geofence screen. Merging applies the `GeoCheck.detail` migration to prod. |
-| 4 Admin            | Not started |       |
+| 3 Geofence         | Done        | Phone test passed on Preview at the shop. The Owner geofence screen moved to Sprint 4. |
+| 4 Admin            | In progress | Task 1 done (`updatedAt` migration, `adminAction`, shared product rules, hub, `check:admin`). |
 | 5 Count screen     | Not started |       |
 | 6 Offline          | Not started |       |
 | 7 Report engine    | Not started |       |

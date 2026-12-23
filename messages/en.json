@@ -128,5 +128,74 @@
       "MANAGER": "Manager",
       "OWNER": "Owner"
     }
+  },
+  "admin": {
+    "title": "Admin",
+    "hub": {
+      "soon": "Coming soon",
+      "review": {
+        "title": "Review products",
+        "text": "Go through every imported product one at a time and confirm it.",
+        "left": "{count} left",
+        "done": "All reviewed"
+      },
+      "products": {
+        "title": "Products",
+        "text": "Find, edit, add and reorder products."
+      },
+      "locations": {
+        "title": "Locations",
+        "text": "Where things are kept, in shop order."
+      },
+      "suppliers": {
+        "title": "Suppliers",
+        "text": "Who you buy from."
+      },
+      "users": {
+        "title": "People",
+        "text": "Staff accounts, PINs and phones."
+      }
+    },
+    "reason": {
+      "UNITS_UNCONFIRMED": "Units not confirmed yet. Say how it is bought and how staff count it.",
+      "NO_PAR": "The spreadsheet had no quantity. Set a target, or leave it as track only.",
+      "PAR_UNPARSED": "The spreadsheet said “{text}”. We could not read that as a number, so check the target.",
+      "PAR_UNPARSED_NOTEXT": "The spreadsheet quantity could not be read as a number. Check the target.",
+      "PAR_FRACTION": "The spreadsheet had a fraction. The target was set to {par} {unit}. Check it.",
+      "NO_SUPPLIER": "No supplier listed.",
+      "UNKNOWN_SUPPLIER": "The supplier name was not recognized, so it was added as written. Check the spelling.",
+      "SUPPLIER_ASTERISK": "The supplier had a * in the spreadsheet ({text}). Ask what it means.",
+      "SUPPLIER_ASTERISK_NOTEXT": "The supplier had a * in the spreadsheet. Ask what it means.",
+      "TAB_IN_PLACE": "The spreadsheet mixed the supplier and the quantity together ({text}). Check both.",
+      "TAB_IN_PLACE_NOTEXT": "The spreadsheet mixed the supplier and the quantity together. Check both.",
+      "SUGGEST_AS_NEEDED": "The name says only for production or only when needed, so “As needed” is suggested.",
+      "UNKNOWN": "This product needs a look ({code})."
+    },
+    "issue": {
+      "NAME_REQUIRED": "Add a name.",
+      "NAME_TOO_LONG": "That name is too long.",
+      "LOCATION_REQUIRED": "Pick where it is kept.",
+      "UNIT_TOO_LONG": "That unit is too long.",
+      "PACK_INVALID": "Pack size must be a number above 0.",
+      "TARGET_INVALID": "The target must be a number, 0 or more.",
+      "PAR_TOO_LARGE": "That number is too large.",
+      "CADENCE_INVALID": "Pick how often.",
+      "ORDER_TYPE_INVALID": "Pick how it is ordered.",
+      "SUPPLIER_DUPLICATE": "The same supplier is listed twice.",
+      "TOO_MANY_SUPPLIERS": "Too many suppliers.",
+      "NOTES_TOO_LONG": "The notes are too long.",
+      "COUNT_UNIT_REQUIRED": "Say how staff count it (for example: bags).",
+      "PACK_SIZE_REQUIRED": "Say how many are in one order unit (pack size).",
+      "TARGET_REQUIRED": "Set a target above 0.",
+      "PRIMARY_SUPPLIER_REQUIRED": "Pick who you buy this from."
+    },
+    "error": {
+      "UNAUTHORIZED": "Your session ended. Sign in again.",
+      "FORBIDDEN": "You are not allowed to do that.",
+      "INVALID": "Some details need fixing.",
+      "CONFLICT": "Someone else changed this just now. Reload to see their changes.",
+      "NOT_FOUND": "That could not be found.",
+      "ERROR": "Something went wrong. Try again."
+    }
   }
 }

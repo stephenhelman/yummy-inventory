@@ -128,5 +128,74 @@
       "MANAGER": "Gerente",
       "OWNER": "Dueño"
     }
+  },
+  "admin": {
+    "title": "Admin",
+    "hub": {
+      "soon": "Próximamente",
+      "review": {
+        "title": "Revisar productos",
+        "text": "Revisa y confirma cada producto importado, uno por uno.",
+        "left": "{count, plural, one {Falta # producto} other {Faltan # productos}}",
+        "done": "Todo revisado"
+      },
+      "products": {
+        "title": "Productos",
+        "text": "Busca, edita, agrega y ordena productos."
+      },
+      "locations": {
+        "title": "Ubicaciones",
+        "text": "Dónde se guarda cada cosa, en el orden de la tienda."
+      },
+      "suppliers": {
+        "title": "Proveedores",
+        "text": "A quién le compras."
+      },
+      "users": {
+        "title": "Personas",
+        "text": "Cuentas del personal, PIN y teléfonos."
+      }
+    },
+    "reason": {
+      "UNITS_UNCONFIRMED": "Aún no se confirman las unidades. Indica cómo se compra y cómo lo cuenta el personal.",
+      "NO_PAR": "La hoja no tenía cantidad. Pon una meta, o déjalo solo para llevar el conteo.",
+      "PAR_UNPARSED": "La hoja decía “{text}”. No se pudo leer como número; revisa la meta.",
+      "PAR_UNPARSED_NOTEXT": "No se pudo leer la cantidad de la hoja como número. Revisa la meta.",
+      "PAR_FRACTION": "La hoja tenía una fracción. La meta quedó en {par} {unit}. Revísala.",
+      "NO_SUPPLIER": "No hay proveedor anotado.",
+      "UNKNOWN_SUPPLIER": "No se reconoció el nombre del proveedor, así que se agregó tal cual. Revisa cómo está escrito.",
+      "SUPPLIER_ASTERISK": "El proveedor tenía un * en la hoja ({text}). Pregunta qué significa.",
+      "SUPPLIER_ASTERISK_NOTEXT": "El proveedor tenía un * en la hoja. Pregunta qué significa.",
+      "TAB_IN_PLACE": "La hoja traía juntos el proveedor y la cantidad ({text}). Revisa ambos.",
+      "TAB_IN_PLACE_NOTEXT": "La hoja traía juntos el proveedor y la cantidad. Revisa ambos.",
+      "SUGGEST_AS_NEEDED": "El nombre dice solo para producción o solo cuando se necesite, así que se sugiere “Según se necesite”.",
+      "UNKNOWN": "Este producto necesita una revisión ({code})."
+    },
+    "issue": {
+      "NAME_REQUIRED": "Agrega un nombre.",
+      "NAME_TOO_LONG": "El nombre es demasiado largo.",
+      "LOCATION_REQUIRED": "Elige dónde se guarda.",
+      "UNIT_TOO_LONG": "Esa unidad es demasiado larga.",
+      "PACK_INVALID": "El tamaño del paquete debe ser un número mayor que 0.",
+      "TARGET_INVALID": "La meta debe ser un número, 0 o más.",
+      "PAR_TOO_LARGE": "Ese número es demasiado grande.",
+      "CADENCE_INVALID": "Elige cada cuándo.",
+      "ORDER_TYPE_INVALID": "Elige cómo se pide.",
+      "SUPPLIER_DUPLICATE": "El mismo proveedor aparece dos veces.",
+      "TOO_MANY_SUPPLIERS": "Hay demasiados proveedores.",
+      "NOTES_TOO_LONG": "Las notas son demasiado largas.",
+      "COUNT_UNIT_REQUIRED": "Indica cómo lo cuenta el personal (por ejemplo: bolsas).",
+      "PACK_SIZE_REQUIRED": "Indica cuántos vienen en una unidad de compra (tamaño del paquete).",
+      "TARGET_REQUIRED": "Pon una meta mayor que 0.",
+      "PRIMARY_SUPPLIER_REQUIRED": "Elige a quién se lo compras."
+    },
+    "error": {
+      "UNAUTHORIZED": "Se cerró tu sesión. Inicia sesión de nuevo.",
+      "FORBIDDEN": "No tienes permiso para hacer eso.",
+      "INVALID": "Hay datos que corregir.",
+      "CONFLICT": "Otra persona acaba de cambiar esto. Recarga para ver sus cambios.",
+      "NOT_FOUND": "No se encontró.",
+      "ERROR": "Algo salió mal. Inténtalo de nuevo."
+    }
   }
 }

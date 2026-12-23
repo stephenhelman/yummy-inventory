@@ -71,6 +71,8 @@ model Store {
   geoRadiusMeters Int      @default(150)
   showParToStaff  Boolean  @default(false)
   createdAt       DateTime @default(now())
+  // Edit-conflict check for the admin screens (compare-and-set on updatedAt).
+  updatedAt       DateTime @default(now()) @updatedAt
 
   users          User[]
   locations      Location[]
@@ -191,13 +193,15 @@ model GeoCheck {
 }
 
 model Location {
-  id        String  @id @default(cuid())
+  id        String   @id @default(cuid())
   storeId   String
   name      String
   nameEs    String?
   slug      String
   sortOrder Int
-  active    Boolean @default(true)
+  active    Boolean  @default(true)
+  // Edit-conflict check for the admin screens (compare-and-set on updatedAt).
+  updatedAt DateTime @default(now()) @updatedAt
 
   store    Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
   products Product[]
@@ -207,12 +211,14 @@ model Location {
 }
 
 model Supplier {
-  id      String       @id @default(cuid())
-  storeId String
-  name    String
-  kind    SupplierKind
-  notes   String?
-  active  Boolean      @default(true)
+  id        String       @id @default(cuid())
+  storeId   String
+  name      String
+  kind      SupplierKind
+  notes     String?
+  active    Boolean      @default(true)
+  // Edit-conflict check for the admin screens (compare-and-set on updatedAt).
+  updatedAt DateTime     @default(now()) @updatedAt
 
   store    Store             @relation(fields: [storeId], references: [id], onDelete: Restrict)
   products ProductSupplier[]
@@ -321,6 +327,8 @@ model ReportSettings {
   sendMinute Int      @default(0)
   recipients String[] @default([])
   active     Boolean  @default(false)
+  // Edit-conflict check for the admin screens (compare-and-set on updatedAt).
+  updatedAt  DateTime @default(now()) @updatedAt
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
 }
