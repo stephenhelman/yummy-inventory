@@ -1,7 +1,9 @@
 // Admin checks (docs/SPRINT_PLAN.md Sprint 4).
 //   npm run check:admin
-// Task 1 holds the pure rules (no database): par conversion, product rules, reason sentences, the action
-// wrapper. Later Sprint 4 tasks add database cases here (they create throwaway "zz-adm-*" rows on DEV and remove them).
+// Pure rules (no database): par conversion, product rules, reason sentences, the action wrapper.
+// Database cases (DEV only): saving products, review, conflicts, moves. They create throwaway "zz-adm-*"
+// rows and remove them. AuditLog rows are append-only, so each run leaves a few "product.*" rows on dev until
+// the next `npm run db:reset:dev`.
 import { Prisma } from "../src/generated/prisma/client";
 import { assertNotProd } from "./check-env";
 import { describeTarget, effectivePackSize, parFromTarget, resolvePar, targetFromPar } from "../src/lib/admin/par";
@@ -10,6 +12,7 @@ import { reasonSentences } from "../src/lib/admin/reasons";
 import { ActionError, ConflictError, assertUpdated, parseVersion, runAdmin } from "../src/lib/admin/core";
 import { ForbiddenError } from "../src/lib/auth/roles";
 import type { AuthUser } from "../src/lib/auth/guard";
+import type { AdminContext } from "../src/lib/admin/core";
 
 const D = Prisma.Decimal;
 type Check = { name: string; fn: () => Promise<void> | void };
@@ -26,6 +29,9 @@ const s = (v: Prisma.Decimal | null) => (v === null ? null : v.toString());
 
 async function main() {
   await assertNotProd(process.argv);
+  const { db } = await import("../src/lib/db");
+  const products = await import("../src/lib/admin/products");
+  const { saveProductChanges, toFormState, loadReviewOrder, reviewPosition, resumeId, PRODUCT_INCLUDE } = products;
 
   // ---------- target <-> par ----------
   check("par: target x packSize, rounded to 3 decimals", () => {
@@ -249,17 +255,303 @@ async function main() {
     }
   });
 
+  // ---------- database: saving products, review, conflicts, moves ----------
+  const store = await db.store.findFirstOrThrow({ select: { id: true } });
+  const owner = await db.user.findFirstOrThrow({ where: { role: "OWNER", storeId: store.id } });
+  const stamp = Date.now();
+  const mkLocation = (tag: string, sortOrder: number, active = true) =>
+    db.location.create({ data: { storeId: store.id, name: `zz-adm-${tag}`, slug: `zz-adm-${tag}-${stamp}`, sortOrder, active } });
+  const locA = await mkLocation("A", 9001);
+  const locB = await mkLocation("B", 9002);
+  const locOff = await mkLocation("Off", 9003, false);
+  const supplierNames = [`zz-adm-s1-${stamp}`, `zz-adm-s2-${stamp}`, `zz-adm-s3-${stamp}`];
+  const [s1, s2, s3] = await Promise.all(supplierNames.map((name) => db.supplier.create({ data: { storeId: store.id, name, kind: "IN_STORE" } })));
+  let seq = 0;
+  const mkProduct = async (over: Record<string, unknown> = {}) => {
+    const locationId = (over.locationId as string) ?? locA.id;
+    const max = await db.product.aggregate({ where: { locationId }, _max: { sortOrder: true } });
+    return db.product.create({
+      data: {
+        storeId: store.id, locationId, name: `zz-adm-p-${stamp}-${seq++}`, sortOrder: (max._max.sortOrder ?? 0) + 1,
+        orderUnit: "cases", par: "4", orderType: "TRACK_ONLY", needsReview: true, reviewReasons: ["UNITS_UNCONFIRMED"],
+        ...over,
+        suppliers: over.suppliers ? { create: over.suppliers as { supplierId: string; isPrimary: boolean }[] } : undefined,
+      } as never,
+    });
+  };
+  const load = async (id: string) => {
+    const row = await db.product.findUniqueOrThrow({ where: { id }, include: PRODUCT_INCLUDE });
+    return row as unknown as Parameters<typeof toFormState>[0];
+  };
+  const ownerCtx = (role: "OWNER" | "MANAGER" = "OWNER"): AdminContext => ({
+    user: { ...user(role), id: owner.id, storeId: store.id },
+    actor: { id: owner.id, storeId: store.id, role },
+    db,
+    now: new Date(),
+  });
+  const save = async (id: string, edit: Record<string, unknown> = {}, opts: { clear?: boolean; version?: string } = {}) => {
+    const row = await load(id);
+    return saveProductChanges(ownerCtx(), {
+      productId: id,
+      version: opts.version ?? row.updatedAt.toISOString(),
+      form: { ...toFormState(row), ...edit },
+      clear: opts.clear ?? false,
+    });
+  };
+  const audits = (id: string) => db.auditLog.findMany({ where: { entityType: "Product", entityId: id }, orderBy: { createdAt: "asc" } });
+  const expectCode = async (promise: Promise<unknown>, code: string, label: string) => {
+    try {
+      await promise;
+    } catch (e) {
+      if (e instanceof ActionError && e.code === code) return e;
+      throw new Error(`${label}: expected ${code}, got ${String(e)}`);
+    }
+    throw new Error(`${label}: expected ${code}, but it succeeded`);
+  };
+  const dense = async (locationId: string) => {
+    const rows = await db.product.findMany({ where: { locationId }, orderBy: { sortOrder: "asc" }, select: { sortOrder: true } });
+    return rows.every((r, i) => r.sortOrder === i + 1);
+  };
+
+  check("db: Save keeps the product in the queue, writes one audit row with before and after, and no-op saves write nothing", async () => {
+    const p = await mkProduct();
+    const r1 = await save(p.id, { name: "zz-adm-renamed", countUnit: "bags" });
+    assert(r1.changed, "changed");
+    const row = await db.product.findUniqueOrThrow({ where: { id: p.id } });
+    eq(row.needsReview, true, "still flagged");
+    eq(row.reviewReasons.join(), "UNITS_UNCONFIRMED", "reasons kept");
+    eq(row.name, "zz-adm-renamed", "name saved");
+    const log = await audits(p.id);
+    eq(log.length, 1, "one audit row");
+    eq(log[0].action, "product.update", "action");
+    eq(log[0].userId, owner.id, "actor");
+    eq((log[0].before as { name: string }).name, p.name, "before");
+    eq((log[0].after as { countUnit: string }).countUnit, "bags", "after");
+    const again = await save(p.id, {});
+    eq(again.changed, false, "saving the same values again");
+    eq((await audits(p.id)).length, 1, "no extra audit row");
+  });
+
+  check("db: an imported product (par 4, no pack size) becomes target x pack size; changing pack size keeps the target", async () => {
+    const p = await mkProduct({ par: "4", orderUnit: "cases" });
+    const f0 = toFormState(await load(p.id));
+    eq(f0.target, "4", "the form starts at target 4 cases");
+    await save(p.id, { packSize: "12", countUnit: "bags" });
+    eq((await db.product.findUniqueOrThrow({ where: { id: p.id } })).par?.toString(), "48", "4 cases x 12 = 48 bags");
+    await save(p.id, { packSize: "24" });
+    eq((await db.product.findUniqueOrThrow({ where: { id: p.id } })).par?.toString(), "96", "pack size fixed to 24: target still 4 cases");
+    await save(p.id, { name: "zz-adm-other-name" });
+    eq((await db.product.findUniqueOrThrow({ where: { id: p.id } })).par?.toString(), "96", "an unrelated edit leaves par alone");
+  });
+
+  check("db: 10 count units in cases of 3 never drifts to 9.999 on unrelated saves", async () => {
+    const p = await mkProduct({ par: "10", packSize: "3", countUnit: "bags" });
+    const f = toFormState(await load(p.id));
+    assert(f.target.startsWith("3.3333333"), "target kept at full precision");
+    await save(p.id, { notes: "a note" });
+    await save(p.id, { notes: "another note" });
+    eq((await db.product.findUniqueOrThrow({ where: { id: p.id } })).par?.toString(), "10", "par is still exactly 10");
+  });
+
+  check("db: Looks good needs the strict fields, writes nothing when they are missing, and lists them all", async () => {
+    const p = await mkProduct({ par: null });
+    const before = await db.product.findUniqueOrThrow({ where: { id: p.id } });
+    const err = await expectCode(save(p.id, { orderType: "AUTO", countUnit: "", packSize: "", target: "", primarySupplierId: "" }, { clear: true }), "INVALID", "missing fields");
+    const codes = ((err as ActionError).issues ?? []).map((i) => i.code).sort().join();
+    eq(codes, ["COUNT_UNIT_REQUIRED", "PACK_SIZE_REQUIRED", "PRIMARY_SUPPLIER_REQUIRED", "TARGET_REQUIRED"].sort().join(), "all four listed");
+    const after = await db.product.findUniqueOrThrow({ where: { id: p.id } });
+    eq(after.updatedAt.getTime(), before.updatedAt.getTime(), "nothing written");
+    eq((await audits(p.id)).length, 0, "no audit row");
+    await expectCode(save(p.id, { orderType: "TRACK_ONLY", countUnit: "" }, { clear: true }), "INVALID", "even TRACK_ONLY needs a count unit");
+  });
+
+  check("db: Looks good clears needsReview and reviewReasons and writes product.review.clear with before and after", async () => {
+    const p = await mkProduct({ reviewReasons: ["UNITS_UNCONFIRMED", "NO_SUPPLIER"] });
+    const r = await save(
+      p.id,
+      { orderType: "AUTO", countUnit: "bags", packSize: "12", target: "2", primarySupplierId: s1.id, alternateSupplierIds: [s2.id] },
+      { clear: true },
+    );
+    assert(r.changed, "changed");
+    const row = await db.product.findUniqueOrThrow({ where: { id: p.id }, include: PRODUCT_INCLUDE });
+    eq(row.needsReview, false, "cleared");
+    eq(row.reviewReasons.length, 0, "reasons cleared");
+    eq(row.orderType, "AUTO", "order type");
+    eq(row.par?.toString(), "24", "2 x 12");
+    eq(row.suppliers.filter((x) => x.isPrimary).length, 1, "exactly one primary");
+    eq(row.suppliers.find((x) => x.isPrimary)?.supplierId, s1.id, "the chosen primary");
+    eq(row.suppliers.length, 2, "primary plus one alternate");
+    const [entry] = await audits(p.id);
+    eq(entry.action, "product.review.clear", "audit action");
+    const b = entry.before as { needsReview: boolean; reviewReasons: string[]; suppliers: unknown[] };
+    const a = entry.after as { needsReview: boolean; reviewReasons: string[]; suppliers: { supplierId: string; isPrimary: boolean }[] };
+    eq(b.needsReview, true, "before: flagged");
+    eq(b.reviewReasons.length, 2, "before: reasons");
+    eq(a.needsReview, false, "after: cleared");
+    eq(a.suppliers[0].isPrimary, true, "after: primary first");
+    eq(r.left >= 0, true, "returns how many are left");
+  });
+
+  check("db: a stale version is refused (CONFLICT) and nothing is written; two saves racing, one wins", async () => {
+    const p = await mkProduct();
+    const stale = (await load(p.id)).updatedAt.toISOString();
+    await save(p.id, { name: "zz-adm-first-writer" });
+    await expectCode(save(p.id, { name: "zz-adm-second-writer" }, { version: stale }), "CONFLICT", "stale version");
+    eq((await db.product.findUniqueOrThrow({ where: { id: p.id } })).name, "zz-adm-first-writer", "first writer kept");
+    eq((await audits(p.id)).length, 1, "only the first save is in the log");
+
+    const q = await mkProduct();
+    const version = (await load(q.id)).updatedAt.toISOString();
+    const form = toFormState(await load(q.id));
+    const attempt = (name: string) =>
+      saveProductChanges(ownerCtx(), { productId: q.id, version, form: { ...form, name }, clear: false }).then(
+        () => "ok",
+        (e: unknown) => (e instanceof ActionError ? e.code : "other"),
+      );
+    const results = await Promise.all([attempt("zz-adm-race-1"), attempt("zz-adm-race-2")]);
+    eq(results.filter((r) => r === "ok").length, 1, `exactly one wins (${results.join(",")})`);
+    eq(results.filter((r) => r === "CONFLICT").length, 1, "the other is a conflict");
+    eq((await audits(q.id)).length, 1, "one audit row");
+  });
+
+  check("db: suppliers are replaced as a set, unknown suppliers and inactive locations are refused", async () => {
+    const p = await mkProduct({ suppliers: [{ supplierId: s1.id, isPrimary: true }, { supplierId: s2.id, isPrimary: false }] });
+    await save(p.id, { primarySupplierId: s3.id, alternateSupplierIds: [s1.id] });
+    const row = await db.product.findUniqueOrThrow({ where: { id: p.id }, include: PRODUCT_INCLUDE });
+    eq(row.suppliers.length, 2, "two links");
+    eq(row.suppliers.find((x) => x.isPrimary)?.supplierId, s3.id, "new primary");
+    eq(row.suppliers.some((x) => x.supplierId === s2.id), false, "old alternate removed");
+    await save(p.id, { primarySupplierId: "", alternateSupplierIds: [] });
+    eq((await db.productSupplier.count({ where: { productId: p.id } })), 0, "all links removed");
+    await expectCode(save(p.id, { primarySupplierId: "no-such-supplier" }), "INVALID", "unknown supplier");
+    await expectCode(save(p.id, { locationId: locOff.id }), "INVALID", "inactive location");
+    await expectCode(save(p.id, { locationId: "no-such-location" }), "INVALID", "unknown location");
+    await expectCode(save(p.id, { primarySupplierId: s1.id, alternateSupplierIds: [s1.id] }), "INVALID", "duplicate supplier");
+    await expectCode(save(p.id, { name: "" }), "INVALID", "blank name");
+    const template = toFormState(await load(p.id));
+    await expectCode(saveProductChanges(ownerCtx(), { productId: "no-such-product", version: new Date().toISOString(), form: template, clear: false }), "NOT_FOUND", "unknown product");
+    await expectCode(saveProductChanges(ownerCtx(), { productId: "", version: new Date().toISOString(), form: template, clear: false }), "NOT_FOUND", "blank product id");
+  });
+
+  check("db: moving to another location closes the gap and appends, keeping sort order dense", async () => {
+    const a1 = await mkProduct({ locationId: locA.id });
+    const a2 = await mkProduct({ locationId: locA.id });
+    const a3 = await mkProduct({ locationId: locA.id });
+    const b1 = await mkProduct({ locationId: locB.id });
+    const b2 = await mkProduct({ locationId: locB.id });
+    const aBefore = (await db.product.count({ where: { locationId: locA.id } }));
+    const bBefore = (await db.product.count({ where: { locationId: locB.id } }));
+    assert(await dense(locA.id) && await dense(locB.id), "dense before");
+    const neighborVersion = (await load(a3.id)).updatedAt.getTime();
+    await save(a2.id, { locationId: locB.id });
+    const moved = await db.product.findUniqueOrThrow({ where: { id: a2.id } });
+    eq(moved.locationId, locB.id, "moved");
+    eq(moved.sortOrder, bBefore + 1, "appended at the end of B");
+    eq(await db.product.count({ where: { locationId: locA.id } }), aBefore - 1, "A has one fewer");
+    assert(await dense(locA.id), "A is dense again");
+    assert(await dense(locB.id), "B is dense");
+    eq((await db.product.findUniqueOrThrow({ where: { id: a3.id } })).sortOrder, a3.sortOrder - 1, "the product after it moved up one");
+    eq((await db.product.findUniqueOrThrow({ where: { id: a3.id } })).updatedAt.getTime(), neighborVersion, "neighbors keep their version (no false conflicts)");
+    eq((await db.product.findUniqueOrThrow({ where: { id: a1.id } })).sortOrder, a1.sortOrder, "the one before is untouched");
+    eq((await db.product.findUniqueOrThrow({ where: { id: b1.id } })).sortOrder, b1.sortOrder, "B untouched");
+    void b2;
+    const log = (await audits(a2.id)).at(-1);
+    eq((log?.before as { locationId: string }).locationId, locA.id, "audit before location");
+    eq((log?.after as { locationId: string }).locationId, locB.id, "audit after location");
+  });
+
+  check("db: review order is shop order, resumes at the first flagged product, and counts what is left", async () => {
+    const order = await loadReviewOrder(db, store.id);
+    const mine = order.filter((o) => o.locationName === "zz-adm-A" || o.locationName === "zz-adm-B");
+    assert(mine.length > 0, "test products are in the list");
+    const firstB = mine.findIndex((o) => o.locationName === "zz-adm-B");
+    assert(firstB > 0 && mine.slice(0, firstB).every((o) => o.locationName === "zz-adm-A"), "location A products come before location B");
+    const idxA = order.findIndex((o) => o.locationName === "zz-adm-A");
+    const idxReal = order.findIndex((o) => !o.locationName.startsWith("zz-adm-"));
+    assert(idxReal < idxA, "the seeded locations (lower sortOrder) come first");
+
+    const synthetic = [
+      { id: "a", needsReview: false, locationName: "L1" },
+      { id: "b", needsReview: true, locationName: "L1" },
+      { id: "c", needsReview: false, locationName: "L2" },
+      { id: "d", needsReview: true, locationName: "L2" },
+    ];
+    eq(resumeId(synthetic), "b", "first flagged");
+    eq(resumeId(synthetic.map((x) => ({ ...x, needsReview: false }))), "d", "none flagged: the last product");
+    eq(resumeId([]), null, "empty");
+    const pos = reviewPosition(synthetic, "c");
+    eq(pos?.index, 2, "index");
+    eq(pos?.left, 2, "left");
+    eq(pos?.prevId, "b", "prev");
+    eq(pos?.nextId, "d", "next");
+    eq(reviewPosition(synthetic, "a")?.prevId, null, "no prev at the start");
+    eq(reviewPosition(synthetic, "d")?.nextId, null, "no next at the end");
+    eq(reviewPosition(synthetic, "zzz"), null, "unknown id");
+    const inactive = await mkProduct({ locationId: locA.id, active: false });
+    assert(!(await loadReviewOrder(db, store.id)).some((o) => o.id === inactive.id), "inactive products are not in the review order");
+  });
+
+  check("db: the form starts untouched imports on the suggested order type, and keeps drafts as saved", async () => {
+    const withPar = await mkProduct({ par: "4" });
+    eq(toFormState(await load(withPar.id)).orderType, "AUTO", "imported with a quantity");
+    const noPar = await mkProduct({ par: null });
+    eq(toFormState(await load(noPar.id)).orderType, "TRACK_ONLY", "imported with no quantity");
+    const asNeeded = await mkProduct({ par: "2", reviewReasons: ["UNITS_UNCONFIRMED", "SUGGEST_AS_NEEDED"] });
+    eq(toFormState(await load(asNeeded.id)).orderType, "AS_NEEDED", "name says only when needed");
+    const draft = await mkProduct({ par: "4", countUnit: "bags", orderType: "TRACK_ONLY" });
+    eq(toFormState(await load(draft.id)).orderType, "TRACK_ONLY", "a draft with a count unit keeps its saved type");
+    const reviewed = await mkProduct({ par: "4", needsReview: false, reviewReasons: [], orderType: "TRACK_ONLY" });
+    eq(toFormState(await load(reviewed.id)).orderType, "TRACK_ONLY", "a reviewed product is never re-suggested");
+    const f = toFormState(await load((await mkProduct({ suppliers: [{ supplierId: s2.id, isPrimary: false }, { supplierId: s1.id, isPrimary: true }, { supplierId: s3.id, isPrimary: false }] })).id));
+    eq(f.primarySupplierId, s1.id, "primary");
+    eq(f.alternateSupplierIds.join(), [s2.id, s3.id].sort().join(), "alternates, sorted");
+  });
+
+  check("db: the action wrapper keeps STAFF out and the handler never touches the database", async () => {
+    const p = await mkProduct();
+    const before = (await load(p.id)).updatedAt.getTime();
+    const form = toFormState(await load(p.id));
+    const out = await runAdmin(
+      { ...user("STAFF"), id: owner.id, storeId: store.id },
+      "MANAGER",
+      (ctx, a: Parameters<typeof saveProductChanges>[1]) => saveProductChanges(ctx, a),
+      { productId: p.id, version: new Date(before).toISOString(), form: { ...form, name: "zz-adm-hacked" }, clear: true },
+      db,
+    );
+    assert(!out.ok && out.code === "FORBIDDEN", "STAFF refused");
+    const after = await db.product.findUniqueOrThrow({ where: { id: p.id } });
+    eq(after.name, p.name, "unchanged");
+    eq(after.needsReview, true, "still flagged");
+    const asManager = await runAdmin(
+      { ...user("MANAGER"), id: owner.id, storeId: store.id },
+      "MANAGER",
+      (ctx, a: Parameters<typeof saveProductChanges>[1]) => saveProductChanges(ctx, a),
+      { productId: p.id, version: new Date(before).toISOString(), form: { ...form, name: "zz-adm-by-manager" }, clear: false },
+      db,
+    );
+    assert(asManager.ok && asManager.data.changed, "MANAGER may save");
+  });
+
   // ---------- run ----------
   let failed = 0;
-  for (const c of checks) {
-    const started = Date.now();
-    try {
-      await c.fn();
-      console.log(`PASS  ${c.name} (${Date.now() - started} ms)`);
-    } catch (err) {
-      failed += 1;
-      console.log(`FAIL  ${c.name}\n      ${(err as Error).message}`);
+  try {
+    for (const c of checks) {
+      const started = Date.now();
+      try {
+        await c.fn();
+        console.log(`PASS  ${c.name} (${Date.now() - started} ms)`);
+      } catch (err) {
+        failed += 1;
+        console.log(`FAIL  ${c.name}\n      ${(err as Error).message}`);
+      }
     }
+  } finally {
+    // Remove everything the run created (audit rows stay: append-only).
+    const locationIds = [locA.id, locB.id, locOff.id];
+    await db.product.deleteMany({ where: { locationId: { in: locationIds } } }); // product suppliers cascade
+    await db.location.deleteMany({ where: { id: { in: locationIds } } });
+    await db.supplier.deleteMany({ where: { name: { startsWith: "zz-adm-" } } });
+    await db.$disconnect();
   }
   console.log(failed === 0 ? `\ncheck:admin passed (${checks.length} checks).` : `\ncheck:admin FAILED (${failed} of ${checks.length}).`);
   process.exit(failed === 0 ? 0 : 1);

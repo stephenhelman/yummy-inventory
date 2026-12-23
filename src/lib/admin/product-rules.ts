@@ -7,11 +7,16 @@
 //                        AUTO        countUnit, packSize, target > 0, a primary supplier
 //                        AS_NEEDED   countUnit, a primary supplier
 //                        TRACK_ONLY  countUnit
-import { Prisma } from "@/generated/prisma/client";
-import { parseDecimalText } from "@/lib/decimal";
+import { Prisma } from "@/generated/prisma/browser";
 import { PAR_MAX } from "./par";
 
-type D = Prisma.Decimal;
+type D = InstanceType<typeof Prisma.Decimal>;
+
+/** "2", "2.5" or "2,5" -> Decimal; anything else (signs, exponents, fractions, text) -> null. */
+export function parseDecimalText(text: string): D | null {
+  const cleaned = text.trim().replace(",", ".");
+  return /^\d+(\.\d+)?$/.test(cleaned) ? new Prisma.Decimal(cleaned) : null;
+}
 
 export const CADENCES = ["WEEKLY", "BIWEEKLY", "MONTHLY"] as const;
 export const ORDER_TYPES = ["AUTO", "AS_NEEDED", "TRACK_ONLY"] as const;
@@ -49,6 +54,7 @@ export type IssueCode =
   | "ORDER_TYPE_INVALID"
   | "SUPPLIER_DUPLICATE"
   | "TOO_MANY_SUPPLIERS"
+  | "SUPPLIER_NOT_FOUND"
   | "NOTES_TOO_LONG"
   // strict ("Looks good")
   | "COUNT_UNIT_REQUIRED"

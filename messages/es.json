@@ -187,7 +187,8 @@
       "COUNT_UNIT_REQUIRED": "Indica cómo lo cuenta el personal (por ejemplo: bolsas).",
       "PACK_SIZE_REQUIRED": "Indica cuántos vienen en una unidad de compra (tamaño del paquete).",
       "TARGET_REQUIRED": "Pon una meta mayor que 0.",
-      "PRIMARY_SUPPLIER_REQUIRED": "Elige a quién se lo compras."
+      "PRIMARY_SUPPLIER_REQUIRED": "Elige a quién se lo compras.",
+      "SUPPLIER_NOT_FOUND": "No se encontró ese proveedor."
     },
     "error": {
       "UNAUTHORIZED": "Se cerró tu sesión. Inicia sesión de nuevo.",
@@ -196,6 +197,82 @@
       "CONFLICT": "Otra persona acaba de cambiar esto. Recarga para ver sus cambios.",
       "NOT_FOUND": "No se encontró.",
       "ERROR": "Algo salió mal. Inténtalo de nuevo."
+    },
+    "form": {
+      "name": "Nombre",
+      "nameEs": "Nombre en español",
+      "nameEsHint": "Opcional. Se muestra al personal que usa la app en español.",
+      "location": "Dónde se guarda",
+      "inactive": "fuera de uso",
+      "unitsTitle": "Compra y conteo",
+      "orderUnit": "Cómo se compra",
+      "orderUnitHint": "Por ejemplo: caja, paquete, bolsa.",
+      "orderUnitFallback": "unidad de compra",
+      "countUnit": "Cómo lo cuenta el personal",
+      "countUnitHint": "Por ejemplo: bolsas, botes, botellas.",
+      "countUnitFallback": "unidades de conteo",
+      "packSize": "¿Cuántas {count} hay en cada unidad de compra ({order})?",
+      "target": "Meta (en {unit})",
+      "targetHint": "Cuánto quieres tener cada vez que pides.",
+      "targetLine": "Meta: {target} = {par}",
+      "sameUnitsWarning": "Se compra y se cuenta en la misma unidad, pero el tamaño del paquete no es 1. Revísalo.",
+      "cadence": "Cada cuándo",
+      "cadenceOption": {
+        "WEEKLY": "Cada semana",
+        "BIWEEKLY": "Cada 2 semanas",
+        "MONTHLY": "Cada mes"
+      },
+      "orderType": "Cómo se pide",
+      "orderTypeOption": {
+        "AUTO": {
+          "title": "Pedir automáticamente",
+          "text": "Entra al pedido cuando hay menos que la meta."
+        },
+        "AS_NEEDED": {
+          "title": "Revisar cuando haga falta",
+          "text": "El personal lo cuenta y tú decides cuándo pedir."
+        },
+        "TRACK_ONLY": {
+          "title": "Solo contar",
+          "text": "Se cuenta y se registra, pero nunca se pide."
+        }
+      },
+      "suppliersTitle": "Dónde se compra",
+      "primarySupplier": "Proveedor principal",
+      "chooseSupplier": "Elige un proveedor",
+      "alternateSuppliers": "Otros proveedores",
+      "addAlternate": "Agregar otro proveedor",
+      "removeSupplier": "Quitar {name}",
+      "notes": "Notas",
+      "notesHint": "Incluye lo que guardó la importación de la hoja. Cámbialo libremente.",
+      "activeOn": "En uso",
+      "activeOff": "Fuera de uso",
+      "activeHint": "Los productos fuera de uso no aparecen en los conteos."
+    },
+    "review": {
+      "metaTitle": "Revisar productos",
+      "close": "Admin",
+      "progress": "{left, plural, one {Falta #} other {Faltan #}} · {location}",
+      "position": "Producto {n} de {total}",
+      "reviewed": "Revisado",
+      "reasonsTitle": "Por qué está en la cola",
+      "nothingFlagged": "Nada marcado. Aun así puedes cambiarlo.",
+      "stillNeeded": "Falta para “Se ve bien”:",
+      "fixFirst": "Corrige primero lo marcado.",
+      "lookGood": "Se ve bien",
+      "saving": "Guardando…",
+      "back": "Atrás",
+      "next": "Siguiente",
+      "unsaved": "Cambios sin guardar",
+      "saveLater": "Guardar, dejar en la cola",
+      "saved": "Guardado. Sigue en la cola.",
+      "reload": "Recargar",
+      "signIn": "Iniciar sesión",
+      "allDoneTitle": "Todo está revisado",
+      "allDoneText": "No quedan productos en la cola.",
+      "startOver": "Repasarlos otra vez",
+      "noProductsTitle": "Aún no hay productos",
+      "noProductsText": "Agrega productos primero y luego vuelve a revisarlos."
     }
   }
 }

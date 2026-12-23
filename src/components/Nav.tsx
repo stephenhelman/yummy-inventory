@@ -13,6 +13,8 @@ export interface NavLink {
 export function Nav({ items }: { items: NavLink[] }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
+  // Review mode is full screen: its own bar replaces the bottom nav.
+  if (pathname.startsWith("/admin/review")) return null;
   return (
     <nav className={styles.nav} aria-label={t("label")}>
       {items.map((item) => {

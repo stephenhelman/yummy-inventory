@@ -5,9 +5,10 @@
 // A missing (or zero) packSize counts as 1. That is also why an unreviewed product imported as
 // "4 cases" (par 4, no packSize) already reads as "target 4 cases": effective packSize is 1.
 // The form works in TARGET (what Gabe thinks in: "2 cases"). par is derived on save.
-import { Prisma } from "@/generated/prisma/client";
+// The browser entry exports the same Decimal and has no Node-only code, so the form can use these rules live.
+import { Prisma } from "@/generated/prisma/browser";
 
-type D = Prisma.Decimal;
+type D = InstanceType<typeof Prisma.Decimal>;
 const D = Prisma.Decimal;
 
 /** Decimal(10,3) holds up to 9,999,999.999. */

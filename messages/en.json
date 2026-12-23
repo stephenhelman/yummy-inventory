@@ -187,7 +187,8 @@
       "COUNT_UNIT_REQUIRED": "Say how staff count it (for example: bags).",
       "PACK_SIZE_REQUIRED": "Say how many are in one order unit (pack size).",
       "TARGET_REQUIRED": "Set a target above 0.",
-      "PRIMARY_SUPPLIER_REQUIRED": "Pick who you buy this from."
+      "PRIMARY_SUPPLIER_REQUIRED": "Pick who you buy this from.",
+      "SUPPLIER_NOT_FOUND": "That supplier could not be found."
     },
     "error": {
       "UNAUTHORIZED": "Your session ended. Sign in again.",
@@ -196,6 +197,82 @@
       "CONFLICT": "Someone else changed this just now. Reload to see their changes.",
       "NOT_FOUND": "That could not be found.",
       "ERROR": "Something went wrong. Try again."
+    },
+    "form": {
+      "name": "Name",
+      "nameEs": "Spanish name",
+      "nameEsHint": "Optional. Shown to staff who use the app in Spanish.",
+      "location": "Where it is kept",
+      "inactive": "not in use",
+      "unitsTitle": "Buying and counting",
+      "orderUnit": "How you buy it",
+      "orderUnitHint": "For example: case, box, bag.",
+      "orderUnitFallback": "order unit",
+      "countUnit": "How staff count it",
+      "countUnitHint": "For example: bags, tubs, bottles.",
+      "countUnitFallback": "count units",
+      "packSize": "How many {count} in a buying unit ({order})?",
+      "target": "Target (in {unit})",
+      "targetHint": "How much you want on hand each time you order.",
+      "targetLine": "Target: {target} = {par}",
+      "sameUnitsWarning": "You buy and count it in the same unit, but the pack size is not 1. Check this.",
+      "cadence": "How often",
+      "cadenceOption": {
+        "WEEKLY": "Every week",
+        "BIWEEKLY": "Every 2 weeks",
+        "MONTHLY": "Every month"
+      },
+      "orderType": "How it is ordered",
+      "orderTypeOption": {
+        "AUTO": {
+          "title": "Order automatically",
+          "text": "Goes on the order when stock is below the target."
+        },
+        "AS_NEEDED": {
+          "title": "Check when needed",
+          "text": "Staff count it and you decide when to order."
+        },
+        "TRACK_ONLY": {
+          "title": "Count only",
+          "text": "Counted and logged, never ordered."
+        }
+      },
+      "suppliersTitle": "Where you buy it",
+      "primarySupplier": "Main supplier",
+      "chooseSupplier": "Choose a supplier",
+      "alternateSuppliers": "Other suppliers",
+      "addAlternate": "Add another supplier",
+      "removeSupplier": "Remove {name}",
+      "notes": "Notes",
+      "notesHint": "Includes anything the spreadsheet import kept. Change it freely.",
+      "activeOn": "In use",
+      "activeOff": "Not in use",
+      "activeHint": "Products not in use are hidden from counts."
+    },
+    "review": {
+      "metaTitle": "Review products",
+      "close": "Admin",
+      "progress": "{left} left · {location}",
+      "position": "Product {n} of {total}",
+      "reviewed": "Reviewed",
+      "reasonsTitle": "Why this is in the queue",
+      "nothingFlagged": "Nothing flagged. You can still change it.",
+      "stillNeeded": "Still needed for “Looks good”:",
+      "fixFirst": "Fix the highlighted items first.",
+      "lookGood": "Looks good",
+      "saving": "Saving…",
+      "back": "Back",
+      "next": "Next",
+      "unsaved": "Unsaved changes",
+      "saveLater": "Save, keep in queue",
+      "saved": "Saved. Still in the queue.",
+      "reload": "Reload",
+      "signIn": "Sign in",
+      "allDoneTitle": "Everything is reviewed",
+      "allDoneText": "There are no products left in the queue.",
+      "startOver": "Go through them again",
+      "noProductsTitle": "No products yet",
+      "noProductsText": "Add products first, then come back to review them."
     }
   }
 }
