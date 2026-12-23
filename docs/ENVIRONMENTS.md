@@ -64,7 +64,7 @@ Background and rules: `docs/SPRINT_PLAN.md` section 3.
 6. **Settings, Git**: Production Branch is `main`. Preview deployments stay on for all other branches.
 7. **Settings, Deployment Protection**: Vercel may put Preview deployments behind Vercel login by default. That is fine. Open the Preview URL while signed in to Vercel, or choose a different protection level.
 
-   Production stays public. The `/status` page shows only the app name, the environment label and "database: ok/error".
+   Production stays public. The `/status` page shows only the app name, the environment label and "database: ok/error". It also carries `data-env` and `data-db` attributes on its `<main>` element, which `npm run smoke:prod` reads (see `docs/PROD_SEED.md`).
 
 ## 5. Deploy and verify (Sprint 0, task 5 checks)
 

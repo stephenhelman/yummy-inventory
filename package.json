@@ -23,7 +23,8 @@
     "dev:user": "tsx scripts/dev-user.ts",
     "dev:store-geo": "tsx scripts/dev-store-geo.ts",
     "check:auth": "tsx scripts/check-auth.ts",
-    "check:admin": "tsx scripts/check-admin.ts"
+    "check:admin": "tsx scripts/check-admin.ts",
+    "smoke:prod": "tsx scripts/smoke-prod.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",

@@ -27,7 +27,8 @@ export default async function StatusPage() {
   const env = environmentKey();
 
   return (
-    <main className={styles.main}>
+    // data-env / data-db are for scripts (npm run smoke:prod): they must read the same as the words on screen.
+    <main className={styles.main} data-env={env} data-db={ok ? "ok" : "error"}>
       <h1 className={styles.title}>{t("common.appName")}</h1>
       <dl className={styles.status}>
         <div>

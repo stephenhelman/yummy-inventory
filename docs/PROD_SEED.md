@@ -54,8 +54,21 @@ How it connects: the seed uses **only `DIRECT_URL`**, and the guard checks that 
 
 ## Right after it runs
 
-1. **Smoke check:** `npm run smoke:prod` (added in the next task) checks `/status`, the owner login and the product count of 208.
-2. **Log in** on the prod site as **Gabe** with the PIN you chose, from the installed app (Owners can also use a browser).
+1. **Smoke check** (read-only; nothing is written and nobody is logged in):
+
+   ```sh
+   read -rs "PRODURL?Prod DIRECT_URL (paste, then Enter): "; echo
+   DIRECT_URL="$PRODURL" npm run smoke:prod -- --url https://<the live site>
+   unset PRODURL
+   ```
+
+   It reads the live site as a stranger and counts rows in the prod database. It passes only if:
+   - `/status` says the environment is **production** (so it cannot pass against a Preview site) and **database: ok**;
+   - the sign-in page lists **Gabe**; `/install` is public; `/admin`, `/settings` and `/api/me` turn a stranger away;
+   - the database has **208 products, 9 locations, 14 suppliers** (taken from the CSV with the seed's own parser), one store, an active Owner "Gabe" with a PIN, exactly one seed audit row, **no counts yet** and one report-settings row.
+
+   It refuses to run if `DIRECT_URL` is not the prod endpoint, so it cannot pass against dev by mistake. Sign-in itself is not automated (it needs the PIN), so it is the next step, by hand.
+2. **Log in** on the prod site as **Gabe** (the manual half of the smoke check: it should land on the home screen, and Admin, Review products should show "208 left") with the PIN you chose, from the installed app (Owners can also use a browser).
 3. **Create your own Owner account.** Admin, People, add "Stephen", role Owner, with your own 6-digit PIN.
 4. **Gabe changes his PIN** the first time he logs in (the header link "Change PIN"). The PIN you used for the seed then stops working.
 5. **Each person reviews under their own account**, so the audit log shows who cleared what. Do not share one login.

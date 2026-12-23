@@ -44,6 +44,24 @@ Setup: on dev, set the store location to the spot you will test from, for exampl
 10. **Store not set:** run `npm run dev:store-geo` with no arguments to see the setting; clearing is not supported, so use a fresh `npm run db:reset:dev` to see "The shop location is not set yet".
 11. **Log check (computer):** after the tests, the blocked attempts show reasons like GEO_OUTSIDE, GEO_DENIED, GEO_POOR_ACCURACY in `AuthAttempt` on dev.
 
+## H. Admin, Review mode and people (Sprint 4)
+Run on Preview (dev data). Sign in as the OWNER on the installed app. Have a second person with you for items 1 and 2.
+
+1. **Review mode, two people on one phone:** Admin, Review products. Hold the phone between you and review five products. Check that every button is easy to hit with a thumb, nothing needs hovering, and the reason box reads in plain words.
+2. **Resume:** close the app mid-review and reopen it: Review products lands on the first product you have not cleared. The progress line ("N left · Location") goes down as you tap Looks good.
+3. **Looks good with missing details:** try it on a product with no supplier: it should say in plain words what is missing and not clear the product. Fill it in and try again.
+4. **Target in buy units:** on a product, set the buying unit to "case", the counting unit to "bag", how many in one to 24 and the target to 2. The line under it should read "2 cases = 48 bags". Save, reopen: still 2.
+5. **Long review:** leave a product open and keep editing for more than 30 minutes with a pause or two. You should not be signed out while you are typing. Then leave the phone alone for 30 minutes: it should ask you to sign in.
+6. **Products:** search for a product, add one, move one to another location, move one up and down inside its location, and turn one off. Turned-off products stay in the list under "Inactive".
+7. **Locations and suppliers:** add, rename, reorder. A location with products in use will not switch off; a supplier that products buy from will not switch off.
+8. **People, as OWNER:** add a Manager (6 digits) and a Staff (4 digits). Change the Staff to Manager: it must ask for a new 6-digit PIN. Set a PIN, unlock a locked person, reset phones.
+9. **People, as MANAGER:** sign in as the Manager. You should see Staff only to manage, and Owners shown greyed out with "Only an Owner can change this person". Adding a person offers Staff only.
+10. **Change my PIN:** from the header link "Change PIN", change your own PIN as OWNER, Manager and Staff. A wrong current PIN is refused; five wrong ones lock you for 15 minutes.
+11. **Store location screen (stand in the shop):** Settings, Store location, Use my current location. It should show the accuracy. Try it indoors at the back of the shop: if it says it is not exact enough, step toward a window and retry. Save, then check a Staff login still works inside and is blocked outside.
+12. **Denied location:** turn location off for the app and tap the button: the message and the iPhone/Android steps appear.
+13. **QR sheet:** Settings, Staff setup sheet. On Preview it must show the red "not the live app" box and no Print button. (On the live site it shows Print; print one and scan it with a second phone: it opens the install page.)
+14. **Spanish:** switch to Español and read Admin, Review, People and Settings once. Note any wording that is wrong or cut off.
+
 ## F. Report back
 - iOS version, phone model, Android version and browser.
 - Anything that looked cut off under the notch or home bar, hard to tap, or untranslated.

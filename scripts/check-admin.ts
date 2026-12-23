@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Prisma } from "../src/generated/prisma/client";
 import { assertNotProd, readEndpoint } from "./check-env";
+import { databaseChecks, expectedFromCsv, parseStatusPage } from "./smoke/checks";
 import { SeedGuardError, decideSeedGuard, pinCameFromFile, prodCatalogBlockers } from "./seed/guard";
 import { SeedError, importIntoDatabase } from "./seed/import";
 import { parseSeedCsv } from "./seed/parse";
@@ -1370,6 +1371,48 @@ async function main() {
     mustFail("--prod-confirm with a DEV DIRECT_URL", run(["--prod-confirm"], { DIRECT_URL: realDev }), "not the prod endpoint");
     mustFail("prod DATABASE_URL with a dev DIRECT_URL", run([], { DATABASE_URL: fakeProd, DIRECT_URL: realDev }), "DATABASE_URL points at the PROD endpoint");
     eq(await counts(), before, "dev is untouched");
+  });
+
+  // ---------- smoke:prod's checks (Sprint 4 task 8) ----------
+  check("smoke: /status is read from its data attributes, not from words", () => {
+    const page = (env: string, db: string) => `<html><body><main class="x_main" data-env="${env}" data-db="${db}"><h1>Yummy</h1><dd>${env}</dd></main></body></html>`;
+    const a = parseStatusPage(page("production", "ok"));
+    assert(a.env === "production" && a.db === "ok", "production, ok");
+    const b = parseStatusPage(page("preview", "error"));
+    assert(b.env === "preview" && b.db === "error", "preview, error");
+    const none = parseStatusPage("<main>production ok</main>");
+    assert(none.env === null && none.db === null, "words alone do not count");
+  });
+  check("db: smoke's catalog checks pass on a freshly seeded database and fail when a count is off", async () => {
+    // Other checks in this run have throwaway "zz-adm-" rows in the catalog right now; count them in.
+    const csv = expectedFromCsv();
+    const expected = {
+      products: csv.products + (await db.product.count({ where: { location: { name: { startsWith: "zz-adm-" } } } })),
+      locations: csv.locations + (await db.location.count({ where: { name: { startsWith: "zz-adm-" } } })),
+      suppliers: csv.suppliers + (await db.supplier.count({ where: { name: { startsWith: "zz-adm-" } } })),
+    };
+    const good = await databaseChecks(db, expected);
+    const mustPass = ["products", "locations", "suppliers", "owner account", "one store"];
+    for (const name of mustPass) assert(good.find((r) => r.name === name)?.ok === true, `${name} passes: ${JSON.stringify(good.find((r) => r.name === name))}`);
+    const bad = await databaseChecks(db, { ...expected, products: expected.products + 1 });
+    assert(bad.find((r) => r.name === "products")?.ok === false, "one product too many expected is a failure");
+    assert(bad.some((r) => !r.ok), "the run reports a failure");
+  });
+
+  check("smoke CLI (spawned): refuses a dev DIRECT_URL, a missing or non-https site address, and never writes", async () => {
+    const run = (args: string[], env: Record<string, string>) =>
+      spawnSync("npx", ["tsx", "scripts/smoke-prod.ts", ...args], { env: { ...process.env, ...env }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 });
+    const realDev = process.env.DIRECT_URL as string;
+    const mustFail = (label: string, r: ReturnType<typeof run>, contains: string) => {
+      const out = `${r.stdout}\n${r.stderr}`;
+      assert(!r.error, `${label}: could not run (${String(r.error)})`);
+      assert(r.status !== 0 && out.includes(contains), `${label}: expected non-zero and "${contains}", got ${r.status}: ${out.slice(0, 300)}`);
+      assert(!out.includes("Smoke check passed"), `${label}: it passed`);
+    };
+    mustFail("no site address", run([], { DIRECT_URL: realDev }), "Give the live site address");
+    mustFail("http, not https", run(["--url", "http://example.invalid"], { DIRECT_URL: realDev }), "https only");
+    mustFail("dev DIRECT_URL", run(["--url", "https://example.invalid"], { DIRECT_URL: realDev }), "not the prod endpoint");
+    mustFail("no DIRECT_URL", run(["--url", "https://example.invalid"], { DIRECT_URL: "" }), "DIRECT_URL is not set");
   });
 
   // ---------- run ----------
