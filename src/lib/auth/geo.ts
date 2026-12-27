@@ -88,13 +88,13 @@ export interface CountStartCheck {
 }
 
 /**
- * The fence check at the start of a count session (Sprint 5 calls this; the count screen is not built yet).
+ * The fence check at the start of a count session (POST /api/counts/start).
  * Always writes one GeoCheck for the user's current session, allowed or not. STAFF outside the fence,
  * or with location denied or unavailable, are not allowed. MANAGER and OWNER are always allowed
  * (reason EXEMPT, location kept when given).
  */
 export async function recordCountStartCheck(
-  client: PrismaClient,
+  client: DbClient,
   user: { id: string; role: Role; storeId: string },
   sessionId: string,
   rawInput: unknown,

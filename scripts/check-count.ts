@@ -1,7 +1,10 @@
 // Count checks (docs/SPRINT_PLAN.md Sprint 5).
 //   npm run check:count
-// Pure rules (no database) for now; the sync and start-check cases against DEV come with the routes.
+// Pure rules (no database), then the start and sync cases against DEV. CountEntry rows can never be deleted,
+// so every database case runs inside a transaction that is rolled back: nothing is left on dev.
 import { Prisma } from "../src/generated/prisma/client";
+import { assertNotProd } from "./check-env";
+import { databaseChecks } from "./check-count-db";
 import {
   COUNT_TIMING,
   MAX_BATCH,
@@ -165,6 +168,10 @@ async function main() {
     assert(MAX_BATCH === 100, "MAX_BATCH");
   });
 
+  await assertNotProd(process.argv);
+  const { db } = await import("../src/lib/db");
+  await databaseChecks(db, check);
+
   let failed = 0;
   for (const c of checks) {
     try {
@@ -176,6 +183,7 @@ async function main() {
     }
   }
   console.log(`\n${checks.length - failed}/${checks.length} passed`);
+  await db.$disconnect();
   if (failed > 0) process.exit(1);
 }
 
