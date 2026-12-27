@@ -1,0 +1,10 @@
+.geo { background: #fff; border: 2px solid #ead9c8; border-radius: var(--radius); padding: var(--space-3); display: grid; gap: var(--space-2); }
+.title { font-size: 1.1rem; color: var(--accent); }
+.steps { border-top: 1px solid #ead9c8; padding-top: var(--space-2); }
+.steps summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.steps ol { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--space-1); }
+.retry {
+  justify-self: start; min-height: 2.75rem; padding: 0 var(--space-3); border: 0; border-radius: var(--radius);
+  background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation;
+}
+.retry:focus-visible, .steps summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

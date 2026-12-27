@@ -6,6 +6,7 @@ import type { Role } from "@/generated/prisma/client";
 import { pinLengthFor } from "@/lib/auth/pin-rules";
 import { captureLocation } from "@/lib/geo/client";
 import type { GeoInput } from "@/lib/geo/fence";
+import { GeoHelp } from "@/components/GeoHelp";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { checkLocation, initDevice, login } from "./actions";
 import type { LoginActionResult } from "./types";
@@ -19,23 +20,6 @@ interface LoginUser {
 
 type GeoReason = "OK" | "OUTSIDE" | "DENIED" | "UNAVAILABLE";
 type GeoState = { status: "locating" } | { status: "done"; reason: GeoReason; detail: string | null };
-type Platform = "ios" | "android" | "other";
-
-/** Which help text to show for a blocked location check. */
-function geoKey(reason: GeoReason, detail: string | null): "outside" | "denied" | "poorAccuracy" | "notConfigured" | "unavailable" {
-  if (reason === "OUTSIDE") return "outside";
-  if (reason === "DENIED") return "denied";
-  if (detail === "POOR_ACCURACY") return "poorAccuracy";
-  if (detail === "NOT_CONFIGURED") return "notConfigured";
-  return "unavailable";
-}
-
-function detectPlatform(): Platform {
-  const ua = navigator.userAgent;
-  if (/iPad|iPhone|iPod/.test(ua) || (ua.includes("Mac") && navigator.maxTouchPoints > 1)) return "ios";
-  if (/Android/i.test(ua)) return "android";
-  return "other";
-}
 
 interface Props {
   /** Manager and Owner names only. Staff names arrive from checkLocation() once location is verified. */
@@ -69,7 +53,6 @@ export function LoginForm({ leaders, hasDevice, allowBrowserStaff }: Props) {
   // Location: asked before any staff name is shown. The server decides; staff names only come back when inside.
   const [geo, setGeo] = useState<GeoState>({ status: "locating" });
   const [staff, setStaff] = useState<LoginUser[]>([]);
-  const [platform, setPlatform] = useState<Platform>("other");
   const [checking, setChecking] = useState(false);
   const lastInput = useRef<GeoInput | null>(null);
   const fixForPin = useRef<Promise<GeoInput> | null>(null);
@@ -93,7 +76,6 @@ export function LoginForm({ leaders, hasDevice, allowBrowserStaff }: Props) {
   }, []);
 
   useEffect(() => {
-    setPlatform(detectPlatform());
     void locate();
   }, [locate]);
 
@@ -266,13 +248,9 @@ export function LoginForm({ leaders, hasDevice, allowBrowserStaff }: Props) {
               </p>
             )}
             {geo.status === "done" && geo.reason !== "OK" && (
-              <GeoHelp
-                kind={geoKey(geo.reason, geo.detail)}
-                platform={platform}
-                hasLeaders={leaders.length > 0}
-                onRetry={() => void locate()}
-                t={t}
-              />
+              <GeoHelp reason={geo.reason} detail={geo.detail} onRetry={() => void locate()}>
+                {leaders.length > 0 && <p className={styles.geoLeaders}>{t("geo.leadersBelow")}</p>}
+              </GeoHelp>
             )}
             {geo.status === "done" && leaders.length === 0 && staff.length === 0 && geo.reason === "OK" && (
               <p className={styles.empty}>{t("noUsers")}</p>
@@ -351,56 +329,5 @@ export function LoginForm({ leaders, hasDevice, allowBrowserStaff }: Props) {
         <LanguageSwitch />
       </div>
     </main>
-  );
-}
-
-/** Why staff names are not shown, and how to fix it. Plain steps for iPhone and Android (installed app included). */
-function GeoHelp({
-  kind,
-  platform,
-  hasLeaders,
-  onRetry,
-  t,
-}: {
-  kind: "outside" | "denied" | "poorAccuracy" | "notConfigured" | "unavailable";
-  platform: Platform;
-  hasLeaders: boolean;
-  onRetry: () => void;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  const showSteps = kind === "denied" || kind === "unavailable" || kind === "poorAccuracy";
-  const iosSteps = ["step1", "step2", "step3", "step4"] as const;
-  const androidSteps = ["step1", "step2", "step3"] as const;
-  return (
-    <section className={styles.geo} role="alert" aria-live="polite">
-      <h2 className={styles.geoTitle}>{t(`geo.${kind}.title`)}</h2>
-      <p>{t(`geo.${kind}.body`)}</p>
-      {showSteps && (
-        <>
-          <details className={styles.geoSteps} open={platform !== "android"}>
-            <summary>{t("geo.ios.title")}</summary>
-            <ol>
-              {iosSteps.map((k) => (
-                <li key={k}>{t(`geo.ios.${k}`)}</li>
-              ))}
-            </ol>
-          </details>
-          <details className={styles.geoSteps} open={platform === "android"}>
-            <summary>{t("geo.android.title")}</summary>
-            <ol>
-              {androidSteps.map((k) => (
-                <li key={k}>{t(`geo.android.${k}`)}</li>
-              ))}
-            </ol>
-          </details>
-        </>
-      )}
-      {kind !== "notConfigured" && (
-        <button type="button" className={styles.geoRetry} onClick={onRetry}>
-          {t("geo.retry")}
-        </button>
-      )}
-      {hasLeaders && <p className={styles.geoLeaders}>{t("geo.leadersBelow")}</p>}
-    </section>
   );
 }

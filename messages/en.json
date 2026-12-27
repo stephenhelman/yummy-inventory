@@ -5,8 +5,8 @@
     "locationNotice": "This app records your location when you log in and start a count."
   },
   "home": {
-    "comingSoon": "Coming soon",
-    "signedInAs": "Signed in as {name}"
+    "signedInAs": "Signed in as {name}",
+    "count": "Count inventory"
   },
   "login": {
     "title": "Sign in",
@@ -541,5 +541,51 @@
     "step1": "Open the link it shows.",
     "step2": "Follow the steps to add the app to your Home Screen.",
     "step3": "Open Yummy Inventory from your Home Screen and sign in there."
+  },
+  "count": {
+    "title": "Count",
+    "choose": "Where are you counting?",
+    "itemCount": "{count, plural, one {# item} other {# items}}",
+    "unsent": "{count} not sent yet",
+    "nothing": "Nothing can be counted yet.",
+    "uncountable": "{count, plural, one {# item can’t be counted yet — finish its review} other {# items can’t be counted yet — finish their review}}",
+    "start": "Start counting",
+    "starting": "Checking your location…",
+    "back": "All locations",
+    "progress": "{done} of {total}",
+    "nextEmpty": "Next empty",
+    "allDone": "All filled in",
+    "entered": "{count} entered",
+    "full": "Full {unit}",
+    "loose": "Loose {unit}",
+    "packs": "packs",
+    "total": "= {quantity} {unit}",
+    "par": "Par: {quantity} {unit}",
+    "parFull": "Par: {quantity} {unit} ({full} {fullUnit})",
+    "out": "We’re out",
+    "cantCount": "Can’t count",
+    "minus": "Less",
+    "plus": "More",
+    "badNumber": "Enter a number.",
+    "badWhole": "Full {unit} takes whole numbers.",
+    "tooBig": "That number is too large.",
+    "unitChanged": "The unit changed since you typed this. Enter it again.",
+    "typedAt": "Typed {when}",
+    "clear": "Clear",
+    "recheckTitle": "Confirm you’re still at the shop",
+    "recheckBody": "What you typed is saved. Check your location to keep counting.",
+    "recheck": "Check my location",
+    "notNow": "Not now",
+    "signedOut": "You were signed out. What you typed is saved.",
+    "signIn": "Sign in again",
+    "network": "Could not reach the server. Check your signal and try again.",
+    "wrongUser": "Someone else is signed in now. Reload the page.",
+    "reload": "Reload",
+    "notStored": "This phone is not saving what you type. Do not close the app before sending.",
+    "geo": {
+      "outside": "Staff can only count at the shop. Walk in and tap Try again. What you typed is saved.",
+      "denied": "Staff count only at the shop, so the app needs your location. Turn it on for this app, then tap Try again.",
+      "notConfigured": "The owner needs to set the shop location before staff can count. Ask the owner."
+    }
   }
 }

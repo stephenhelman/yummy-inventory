@@ -5,8 +5,8 @@
     "locationNotice": "Esta app registra tu ubicación cuando inicias sesión y empiezas un conteo."
   },
   "home": {
-    "comingSoon": "Próximamente",
-    "signedInAs": "Sesión iniciada como {name}"
+    "signedInAs": "Sesión iniciada como {name}",
+    "count": "Contar inventario"
   },
   "login": {
     "title": "Iniciar sesión",
@@ -541,5 +541,51 @@
     "step1": "Abre el enlace que aparece.",
     "step2": "Sigue los pasos para agregar la app a tu pantalla de inicio.",
     "step3": "Abre Yummy Inventory desde tu pantalla de inicio e inicia sesión ahí."
+  },
+  "count": {
+    "title": "Conteo",
+    "choose": "¿Dónde vas a contar?",
+    "itemCount": "{count, plural, one {# artículo} other {# artículos}}",
+    "unsent": "{count} sin enviar",
+    "nothing": "Todavía no hay nada para contar.",
+    "uncountable": "{count, plural, one {# artículo todavía no se puede contar: termina su revisión} other {# artículos todavía no se pueden contar: termina su revisión}}",
+    "start": "Empezar a contar",
+    "starting": "Comprobando tu ubicación…",
+    "back": "Todas las áreas",
+    "progress": "{done} de {total}",
+    "nextEmpty": "Siguiente vacío",
+    "allDone": "Todo lleno",
+    "entered": "{count} anotados",
+    "full": "{unit} completos",
+    "loose": "{unit} sueltos",
+    "packs": "paquetes",
+    "total": "= {quantity} {unit}",
+    "par": "Meta: {quantity} {unit}",
+    "parFull": "Meta: {quantity} {unit} ({full} {fullUnit})",
+    "out": "Se acabó",
+    "cantCount": "No se puede contar",
+    "minus": "Menos",
+    "plus": "Más",
+    "badNumber": "Escribe un número.",
+    "badWhole": "{unit} completos solo acepta números enteros.",
+    "tooBig": "Ese número es demasiado grande.",
+    "unitChanged": "La unidad cambió desde que escribiste esto. Escríbelo de nuevo.",
+    "typedAt": "Escrito {when}",
+    "clear": "Borrar",
+    "recheckTitle": "Confirma que sigues en la tienda",
+    "recheckBody": "Lo que escribiste está guardado. Comprueba tu ubicación para seguir contando.",
+    "recheck": "Comprobar mi ubicación",
+    "notNow": "Ahora no",
+    "signedOut": "Se cerró tu sesión. Lo que escribiste está guardado.",
+    "signIn": "Iniciar sesión de nuevo",
+    "network": "No se pudo conectar con el servidor. Revisa tu señal e intenta de nuevo.",
+    "wrongUser": "Ahora hay otra persona con la sesión abierta. Vuelve a cargar la página.",
+    "reload": "Volver a cargar",
+    "notStored": "Este teléfono no está guardando lo que escribes. No cierres la app antes de enviar.",
+    "geo": {
+      "outside": "El personal solo puede contar en la tienda. Entra y toca Intentar de nuevo. Lo que escribiste está guardado.",
+      "denied": "El personal solo cuenta en la tienda, así que la app necesita tu ubicación. Actívala para esta app y toca Intentar de nuevo.",
+      "notConfigured": "El dueño debe configurar la ubicación de la tienda antes de que el personal pueda contar. Pregúntale al dueño."
+    }
   }
 }

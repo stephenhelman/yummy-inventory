@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient, Role } from "../src/generated/prisma/client";
 import type { SyncEntry, SyncResult } from "../src/lib/count/contract";
+import { loadCountCatalog } from "../src/lib/count/catalog";
 import { MAX_BODY_BYTES, readJsonPost } from "../src/lib/count/http";
 import { startCount, syncCounts, type CountUser } from "../src/lib/count/server";
 
@@ -337,6 +338,33 @@ export async function databaseChecks(db: PrismaClient, check: AddCheck) {
       },
     });
     eq(said(await w.one({ supersedesId: old.id })), "CORRECTION_WINDOW_CLOSED", "4 days old");
+  });
+
+  // ---------- catalog ----------
+  dbCheck("catalog: countable products in shop order; STAFF get no par unless the store shows it", async (w) => {
+    await w.product("second", { sortOrder: 2, par: 48, packSize: 24, needsReview: true });
+    await w.tx.product.update({ where: { id: w.tortillas.id }, data: { par: 12 } });
+    await w.product("no unit", { countUnit: null });
+    await w.product("inactive", { active: false });
+    const show = (on: boolean) => w.tx.store.update({ where: { id: store.id }, data: { showParToStaff: on } });
+    const load = async (role: Role) => {
+      const catalog = await loadCountCatalog(w.tx, { storeId: store.id, role });
+      return { catalog, mine: catalog.locations.find((l) => l.id === w.location.id)?.products ?? [] };
+    };
+
+    await show(false);
+    const staff = await load("STAFF");
+    eq(staff.mine.map((p) => p.name.split(" ").pop()).join(), "tortillas,second", "countable only, in order");
+    eq(staff.mine.some((p) => "par" in p), false, "no par key at all");
+    eq(JSON.stringify(staff.catalog).includes('"par"'), false, "nowhere in the payload");
+    eq(staff.catalog.uncountable, 0, "STAFF are not told");
+    const manager = await load("MANAGER");
+    eq(manager.mine.map((p) => p.par).join(), "12,48", "manager sees par");
+    eq(manager.mine[1].packSize, "24", "pack size as a string");
+    eq(manager.catalog.uncountable >= 1, true, "uncountable counted");
+
+    await show(true);
+    eq((await load("STAFF")).mine.map((p) => p.par).join(), "12,48", "setting on");
   });
 
   // ---------- start ----------

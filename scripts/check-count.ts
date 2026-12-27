@@ -5,6 +5,7 @@
 import { Prisma } from "../src/generated/prisma/client";
 import { assertNotProd } from "./check-env";
 import { databaseChecks } from "./check-count-db";
+import { applyEdit, emptyDraft, parseDraft, type Draft } from "../src/lib/count/draft";
 import {
   COUNT_TIMING,
   MAX_BATCH,
@@ -163,6 +164,34 @@ async function main() {
     // 2026-11-01 is the autumn change: the 31st is UTC-6.
     eq(recentCutoff(new Date("2026-11-02T18:00:00Z")).toISOString(), "2026-10-31T06:00:00.000Z", "autumn");
     eq(recentCutoff(new Date("2027-01-01T18:00:00Z")).toISOString(), "2026-12-30T07:00:00.000Z", "new year");
+  });
+  check("drafts: each change gets a new clientId and the current check; clearing removes the entry", () => {
+    let n = 0;
+    const tubs = { id: "p1", countUnit: "tubs" };
+    const edit = (draft: Draft, patch: object, check = "g1") =>
+      applyEdit(draft, tubs, patch, { geoCheckId: check, now: new Date("2026-06-07T18:00:00Z"), newId: () => `id${++n}` });
+    const one = edit(emptyDraft(), { loose: "5" });
+    eq(one.entries.p1.clientId, "id1", "first id");
+    eq(one.entries.p1.countUnit, "tubs", "unit seen");
+    eq(edit(one, { loose: "5" }), one, "no change, same draft");
+    const two = edit(one, { full: "2" }, "g2");
+    eq(two.entries.p1.clientId, "id2", "new id");
+    eq(two.entries.p1.geoCheckId, "g2", "current check");
+    eq(two.entries.p1.loose, "5", "other field kept");
+    eq(Object.keys(edit(two, { full: "", loose: "" }).entries).length, 0, "cleared");
+    const cant = edit(emptyDraft(), { cantCount: true });
+    eq(cant.entries.p1.cantCount, true, "can't count alone is an entry");
+    eq(Object.keys(edit(cant, { cantCount: false }).entries).length, 0, "undone");
+  });
+  check("drafts: what is stored reads back; rubbish and other versions are dropped", () => {
+    const draft = applyEdit(emptyDraft(), { id: "p1", countUnit: "bags" }, { loose: "3" }, { geoCheckId: "g", now: new Date(), newId: () => "x" });
+    draft.check = { locationId: "l", geoCheckId: "g", checkedAt: 1 };
+    eq(JSON.stringify(parseDraft(JSON.stringify(draft))), JSON.stringify(draft), "round trip");
+    for (const bad of [null, "", "{", "[]", "null", JSON.stringify({ ...draft, version: 0 })]) {
+      eq(Object.keys(parseDraft(bad).entries).length, 0, String(bad));
+    }
+    const broken = { ...draft, entries: { ...draft.entries, p2: { productId: "p2" } } };
+    eq(Object.keys(parseDraft(JSON.stringify(broken)).entries).join(), "p1", "only the broken entry is dropped");
   });
   check("batch size is 100", () => {
     assert(MAX_BATCH === 100, "MAX_BATCH");

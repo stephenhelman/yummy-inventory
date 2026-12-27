@@ -1,5 +1,5 @@
 .shell { min-height: 100dvh; display: flex; flex-direction: column; }
-.header { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1rem; padding-top: max(0.75rem, env(safe-area-inset-top)); border-bottom: 1px solid #ead9c4; background: #fffaf3; }
+.header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1rem; padding-top: max(0.75rem, env(safe-area-inset-top)); border-bottom: 1px solid #ead9c4; background: #fffaf3; }
 .who { display: grid; line-height: 1.2; }
 .name { font-weight: 700; }
 .role { font-size: 0.8rem; color: #7a6a5a; }
@@ -19,3 +19,6 @@
   .header, .nav { display: none; }
   .main { padding: 0; }
 }
+
+/* Inside a count location the screen has its own bar. */
+:global(body[data-fullscreen]) .nav { display: none; }
