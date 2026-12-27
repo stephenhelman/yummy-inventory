@@ -282,20 +282,26 @@ async function main() {
     }
   });
   check("corrections: the editor starts from the saved value, and only a real change can be saved", () => {
-    eq(JSON.stringify(correctionValues("24", { quantity: "53" })), JSON.stringify({ full: "2", loose: "5", cantCount: false }), "split");
-    eq(JSON.stringify(correctionValues(null, { quantity: "2.5" })), JSON.stringify({ full: "", loose: "2.5", cantCount: false }), "plain");
-    eq(JSON.stringify(correctionValues("24", { quantity: null })), JSON.stringify({ full: "", loose: "", cantCount: true }), "can't count");
+    const was = (quantity: string | null, countUnit = "bags") => ({ quantity, countUnit });
+    const pack = (packSize: string | null) => ({ countUnit: "bags", packSize });
+    eq(JSON.stringify(correctionValues(pack("24"), was("53"))), JSON.stringify({ full: "2", loose: "5", cantCount: false }), "split");
+    eq(JSON.stringify(correctionValues(pack(null), was("2.5"))), JSON.stringify({ full: "", loose: "2.5", cantCount: false }), "plain");
+    eq(JSON.stringify(correctionValues(pack("24"), was(null))), JSON.stringify({ full: "", loose: "", cantCount: true }), "can't count");
     const p = product("a", "24");
     const entry = (full: string, loose: string, cantCount = false) =>
       ({ full, loose, cantCount, productId: "a", clientId: "c", countedAt: new Date().toISOString(), geoCheckId: "g", countUnit: "bags" });
-    eq(isCorrection(p, entry("2", "5"), { quantity: "53" }), false, "unchanged");
-    eq(isCorrection(p, entry("", "53"), { quantity: "53.000" }), false, "same total typed differently");
-    eq(isCorrection(p, entry("2", "6"), { quantity: "53" }), true, "changed");
-    eq(isCorrection(p, entry("", "", true), { quantity: "53" }), true, "to can't count");
-    eq(isCorrection(p, entry("", "", true), { quantity: null }), false, "still can't count");
-    eq(isCorrection(p, entry("", "0"), { quantity: null }), true, "can't count to 0");
-    eq(isCorrection(p, entry("", ""), { quantity: "53" }), false, "emptied");
-    eq(isCorrection(p, entry("", "x"), { quantity: "53" }), false, "unreadable");
+    eq(isCorrection(p, entry("2", "5"), was("53")), false, "unchanged");
+    eq(isCorrection(p, entry("", "53"), was("53.000")), false, "same total typed differently");
+    eq(isCorrection(p, entry("2", "6"), was("53")), true, "changed");
+    eq(isCorrection(p, entry("", "", true), was("53")), true, "to can't count");
+    eq(isCorrection(p, entry("", "", true), was(null)), false, "still can't count");
+    eq(isCorrection(p, entry("", "0"), was(null)), true, "can't count to 0");
+    eq(isCorrection(p, entry("", ""), was("53")), false, "emptied");
+    eq(isCorrection(p, entry("", "x"), was("53")), false, "unreadable");
+    // Saved in another unit: the old number is not offered, and typing it again is a real change.
+    eq(JSON.stringify(correctionValues(pack("24"), was("53", "pcs"))), JSON.stringify({ full: "", loose: "", cantCount: false }), "other unit");
+    eq(isCorrection(p, entry("", "53"), was("53", "pcs")), true, "same number, new unit");
+    eq(isCorrection(p, entry("", "", true), was(null, "pcs")), false, "can't count has no unit");
   });
   check("batch size is 100", () => {
     assert(MAX_BATCH === 100, "MAX_BATCH");

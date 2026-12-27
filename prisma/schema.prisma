@@ -282,6 +282,9 @@ model CountEntry {
   geoCheckId   String?
   quantity     Decimal? @db.Decimal(10, 3) // count units; null when notCounted
   notCounted   Boolean  @default(false)
+  // The product's unit and pack size when the server accepted the entry, so an old number keeps its meaning.
+  countUnit    String?
+  packSize     Decimal? @db.Decimal(10, 3)
   supersedesId String?  @unique
   countedAt    DateTime
   receivedAt   DateTime @default(now())

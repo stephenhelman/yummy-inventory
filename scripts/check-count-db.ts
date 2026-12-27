@@ -390,6 +390,60 @@ export async function databaseChecks(db: PrismaClient, check: AddCheck) {
     eq(after[1].countable, false, "inactive product is read only");
   });
 
+  // ---------- unit snapshot ----------
+  const snapshot = async (w: World, id: string) => {
+    const e = await w.tx.countEntry.findUniqueOrThrow({ where: { id }, select: { countUnit: true, packSize: true } });
+    return `${e.countUnit} ${e.packSize?.toString() ?? "-"}`;
+  };
+
+  dbCheck("snapshot: an accepted entry stores the product's unit and pack size, not anything the phone sends", async (w) => {
+    const boxed = await w.product("boxed", { sortOrder: 2, packSize: 24 });
+    const sent = { ...w.entry({ productId: boxed.id }), packSize: "99" };
+    eq(await snapshot(w, idOf((await w.send([sent]))[0])), "bags 24", "with a pack");
+    eq(await snapshot(w, idOf(await w.one())), "bags -", "no pack");
+  });
+
+  dbCheck("snapshot: a later change to the product's unit leaves it, and recent counts shows the old unit", async (w) => {
+    await w.tx.product.update({ where: { id: w.tortillas.id }, data: { packSize: 12 } });
+    const id = idOf(await w.one());
+    await w.tx.product.update({ where: { id: w.tortillas.id }, data: { countUnit: "pcs", packSize: null } });
+    eq(await snapshot(w, id), "bags 12", "stored");
+    const [day] = await loadRecentCounts(w.tx, { id: w.staff.id, storeId: store.id, role: "STAFF" });
+    const item = day.locations[0].items[0];
+    eq(`${item.latest.countUnit} ${item.latest.packSize}`, "bags 12", "shown");
+    eq(item.product.countUnit, "pcs", "the product's unit today");
+  });
+
+  dbCheck("snapshot: a correction takes its own, and each value keeps its unit", async (w) => {
+    const first = idOf(await w.one());
+    await w.tx.product.update({ where: { id: w.tortillas.id }, data: { countUnit: "pcs", packSize: 6 } });
+    const fixed = idOf(await w.one({ supersedesId: first, countUnit: "pcs", quantity: "30" }));
+    eq(await snapshot(w, first), "bags -", "original");
+    eq(await snapshot(w, fixed), "pcs 6", "correction");
+    const [day] = await loadRecentCounts(w.tx, { id: w.staff.id, storeId: store.id, role: "STAFF" });
+    const item = day.locations[0].items[0];
+    eq([item.latest, ...item.earlier].map((v) => `${v.quantity} ${v.countUnit} ${v.packSize ?? "-"}`).join(), "30 pcs 6,5 bags -", "history");
+  });
+
+  dbCheck("snapshot: an entry without one is shown with the product's unit and pack size", async (w) => {
+    await w.tx.product.update({ where: { id: w.tortillas.id }, data: { packSize: 12 } });
+    await w.tx.countEntry.create({
+      data: { clientId: randomUUID(), storeId: store.id, productId: w.tortillas.id, userId: w.staff.id, sessionId: w.staff.sessionId, quantity: 5, countedAt: new Date() },
+    });
+    const [day] = await loadRecentCounts(w.tx, { id: w.staff.id, storeId: store.id, role: "STAFF" });
+    const { latest } = day.locations[0].items[0];
+    eq(`${latest.countUnit} ${latest.packSize}`, "bags 12", "fallback");
+  });
+
+  dbCheck("snapshot: a duplicate resend does not alter it", async (w) => {
+    const sent = w.entry();
+    const id = idOf((await w.send([sent]))[0]);
+    await w.tx.product.update({ where: { id: w.tortillas.id }, data: { countUnit: "pcs", packSize: 6 } });
+    eq(said((await w.send([sent]))[0]), "duplicate", "resend");
+    eq(await snapshot(w, id), "bags -", "unchanged");
+    eq(await w.saved(), 1, "one row");
+  });
+
   // ---------- catalog ----------
   dbCheck("catalog: countable products in shop order; STAFF get no par unless the store shows it", async (w) => {
     await w.product("second", { sortOrder: 2, par: 48, packSize: 24, needsReview: true });

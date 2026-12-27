@@ -11,7 +11,7 @@ import styles from "./count.module.css";
 
 export type ChangeHandler = (product: CountProduct, patch: Partial<DraftValues>) => void;
 
-export const packOf = (p: CountProduct) => (p.packSize === null ? null : new Prisma.Decimal(p.packSize));
+export const packOf = (p: Pick<CountProduct, "packSize">) => (p.packSize === null ? null : new Prisma.Decimal(p.packSize));
 
 /** Filled in and sendable: "can't count", or a readable quantity. */
 export function isFilled(product: CountProduct, entry: DraftEntry | undefined): boolean {

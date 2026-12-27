@@ -632,6 +632,7 @@
     "alreadyCorrected": "Esto ya se había corregido. Ahora se muestra el valor más reciente.",
     "tooOld": "Este conteo es demasiado antiguo para corregirlo.",
     "checkAgain": "No se aceptó tu comprobación de ubicación. Toca Guardar otra vez.",
-    "signedOutShort": "Se cerró tu sesión."
+    "signedOutShort": "Se cerró tu sesión.",
+    "unitSince": "Este artículo ahora se cuenta en {unit}. Cuéntalo de nuevo en {unit}."
   }
 }

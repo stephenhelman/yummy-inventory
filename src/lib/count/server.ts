@@ -180,7 +180,7 @@ export async function syncCounts(
   const [products, checks, targets] = await Promise.all([
     client.product.findMany({
       where: { ...COUNTABLE_WHERE, storeId: user.storeId, id: { in: fresh.map((f) => f.entry.productId) } },
-      select: { id: true, countUnit: true },
+      select: { id: true, countUnit: true, packSize: true },
     }),
     client.geoCheck.findMany({
       where: { id: { in: fresh.map((f) => f.entry.geoCheckId) } },
@@ -265,6 +265,9 @@ export async function syncCounts(
       geoCheckId: check.id,
       quantity: entry.quantity,
       notCounted: entry.notCounted,
+      // Snapshot from the product row, never from the phone. A correction takes today's.
+      countUnit: product.countUnit,
+      packSize: product.packSize,
       supersedesId: entry.supersedesId,
       countedAt,
       receivedAt: now,

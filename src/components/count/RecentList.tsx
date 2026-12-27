@@ -66,10 +66,10 @@ export function RecentList({ userId, days, today }: { userId: string; days: Rece
   };
   const show = (item: RecentItem, v: RecentValue) => {
     if (v.quantity === null) return t("cantCount");
-    const p = item.product;
-    const split = splitQuantity(new Prisma.Decimal(v.quantity), packOf(p));
-    const total = `${v.quantity} ${p.countUnit}`;
-    return split ? `${total} (${split.full.toString()} ${p.orderUnit ?? t("packs")} + ${split.loose.toString()})` : total;
+    // The value's own unit and pack size, which the product may have changed since.
+    const split = splitQuantity(new Prisma.Decimal(v.quantity), packOf(v));
+    const total = `${v.quantity} ${v.countUnit}`;
+    return split ? `${total} (${split.full.toString()} ${item.product.orderUnit ?? t("packs")} + ${split.loose.toString()})` : total;
   };
 
   function open(item: RecentItem, locationId: string) {
@@ -79,7 +79,7 @@ export function RecentList({ userId, days, today }: { userId: string; days: Rece
       item,
       locationId,
       entry: {
-        ...correctionValues(item.product.packSize, item.latest),
+        ...correctionValues(item.product, item.latest),
         productId: item.product.id,
         clientId: newClientId(),
         countedAt: new Date().toISOString(),
@@ -227,6 +227,9 @@ export function RecentList({ userId, days, today }: { userId: string; days: Rece
           <div className={styles.dialog} role="dialog" aria-modal="true" aria-label={t("correctTitle")}>
             <h2>{t("correctTitle")}</h2>
             <p>{t("was", { value: show(editing.item, editing.item.latest) })}</p>
+            {editing.item.latest.quantity !== null && editing.item.latest.countUnit !== editing.item.product.countUnit && (
+              <p className={styles.banner}>{t("unitSince", { unit: editing.item.product.countUnit })}</p>
+            )}
             {banners}
             <ul className={styles.rows}>
               <CountRow product={editing.item.product} entry={editing.entry} sent={false} onChange={change} />

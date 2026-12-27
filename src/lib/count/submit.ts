@@ -50,22 +50,27 @@ export function buildSubmission(products: SubmitProduct[], draft: Draft) {
 
 // ---------- corrections ----------
 
-/** The editor's starting text for a saved value. */
-export function correctionValues(packSize: string | null, saved: { quantity: string | null }): DraftValues {
+type SavedValue = { quantity: string | null; countUnit: string };
+
+/** The editor's starting text. A number saved in another unit is not carried over: it has to be typed again. */
+export function correctionValues(product: { countUnit: string; packSize: string | null }, saved: SavedValue): DraftValues {
   if (saved.quantity === null) return { full: "", loose: "", cantCount: true };
+  if (saved.countUnit !== product.countUnit) return { full: "", loose: "", cantCount: false };
   const q = new Prisma.Decimal(saved.quantity);
-  const split = splitQuantity(q, packSize === null ? null : new Prisma.Decimal(packSize));
+  // Today's pack size, so the two boxes add up to the same total.
+  const split = splitQuantity(q, product.packSize === null ? null : new Prisma.Decimal(product.packSize));
   return split
     ? { full: split.full.toFixed(), loose: split.loose.toFixed(), cantCount: false }
     : { full: "", loose: q.toFixed(), cantCount: false };
 }
 
 /** Does the editor hold something different from what is saved, and sendable? */
-export function isCorrection(product: SubmitProduct, entry: DraftEntry, saved: { quantity: string | null }): boolean {
+export function isCorrection(product: SubmitProduct, entry: DraftEntry, saved: SavedValue): boolean {
   const next = toSyncEntry(product, entry);
   if (typeof next === "string") return false;
   if (next.quantity === null || saved.quantity === null) return next.quantity !== saved.quantity;
-  return !new Prisma.Decimal(next.quantity).eq(saved.quantity);
+  // The same number in another unit is a different count.
+  return saved.countUnit !== product.countUnit || !new Prisma.Decimal(next.quantity).eq(saved.quantity);
 }
 
 export interface Rejection {

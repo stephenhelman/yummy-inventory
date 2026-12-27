@@ -632,6 +632,7 @@
     "alreadyCorrected": "This was already corrected. The latest value is shown now.",
     "tooOld": "This count is too old to correct.",
     "checkAgain": "Your location check was not accepted. Tap Save again.",
-    "signedOutShort": "You were signed out."
+    "signedOutShort": "You were signed out.",
+    "unitSince": "This item is now counted in {unit}. Count it again in {unit}."
   }
 }

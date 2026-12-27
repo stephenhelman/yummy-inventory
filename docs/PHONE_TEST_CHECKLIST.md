@@ -63,7 +63,7 @@ Run on Preview (dev data). Sign in as the OWNER on the installed app. Have a sec
 14. **Spanish:** switch to Español and read Admin, Review, People and Settings once. Note any wording that is wrong or cut off.
 
 ## I. Count screen (Sprint 5)
-Run on the Preview of the Sprint 5 branch (dev data). There is no migration.
+Run on the Preview of the Sprint 5 branch (dev data). Its one migration (two new optional columns on count entries) is already applied to dev.
 
 **Setup, on the computer:**
 1. `npm run dev:countable -- --dry-run`, then `npm run dev:countable`. Imported products have no count unit, so without this the count screen is nearly empty. The units are made up ("pcs", and 12 per case on every third product).
@@ -82,7 +82,7 @@ Counts you send stay on dev until `npm run db:reset:dev` (they cannot be deleted
 8. **Off-site (STAFF):** from outside the radius, Start counting is refused with "You are not at the shop". With location turned off, the steps to turn it on appear. A MANAGER can start from anywhere.
 9. **No signal at Send:** turn on airplane mode, Send. It says nothing was lost. Turn it off, Send again: recent counts shows each item once.
 10. **Corrections:** in My recent counts, Correct an item, then correct it again. It shows the latest value, "Corrected", both earlier values, and the time of the original count. STAFF off-site cannot save a correction.
-11. **Unit changed while counting:** with a value typed and not sent, change that product's counting unit as a MANAGER on another device, then Send. That item is refused with a plain message; the others are sent.
+11. **Unit changed while counting:** with a value typed and not sent, change that product's counting unit as a MANAGER on another device, then Send. That item is refused with a plain message; the others are sent. Then change the unit of an item you already sent: My recent counts still shows it in the old unit, and Correct starts with empty boxes and says the unit changed.
 12. **Sign out with unsent counts:** Sign out shows Review and Discard. Review goes to the picker. Discard asks to confirm.
 13. **Next morning:** leave a few counts unsent overnight. Sign in after 4:00 AM, open Count: they are still there, marked with the day they were typed. Send them; recent counts lists them under that day.
 14. **Manager view:** par is shown, and the "N items can't be counted yet" banner links to Review mode. The banner needs products without a unit, so check it before running `dev:countable`, or run that for one location only (`--location "Kitchen Area"`).

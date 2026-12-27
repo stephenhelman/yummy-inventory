@@ -12,6 +12,9 @@ export interface RecentValue {
   /** Count units. Null when "can't count". */
   quantity: string | null;
   notCounted: boolean;
+  /** The unit and pack size this value was counted in. */
+  countUnit: string;
+  packSize: string | null;
   /** When the server got it: for a correction, when it was made. */
   receivedAt: string;
 }
@@ -46,12 +49,18 @@ export async function loadRecentCounts(
   const showPar = hasRole(user.role, "MANAGER") || store.showParToStaff;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const replaced = new Set(rows.flatMap((r) => r.supersedesId ?? []));
-  const value = (r: (typeof rows)[number]): RecentValue => ({
-    id: r.id,
-    quantity: r.quantity === null ? null : r.quantity.toString(),
-    notCounted: r.notCounted,
-    receivedAt: r.receivedAt.toISOString(),
-  });
+  const value = (r: (typeof rows)[number]): RecentValue => {
+    // Only an entry saved before snapshots has no unit. A null pack size beside a unit means there was no pack.
+    const unit = r.countUnit === null ? r.product : r;
+    return {
+      id: r.id,
+      quantity: r.quantity === null ? null : r.quantity.toString(),
+      notCounted: r.notCounted,
+      countUnit: unit.countUnit ?? "",
+      packSize: unit.packSize?.toString() ?? null,
+      receivedAt: r.receivedAt.toISOString(),
+    };
+  };
 
   // Newest day first, then shop order; the same product counted twice in a day lists the later one first.
   const heads = rows

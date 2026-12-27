@@ -142,6 +142,7 @@ Order quantity = `ceil(max(par - onHand, 0) / packSize)` in order units.
 - **Hard rule for Sprint 7: a product with `needsReview = true` NEVER appears in the order email** (not in "to buy", not in "check these"), whatever its `orderType`. Such products appear only in a "still in review" count. `orderType` is stored freely while `needsReview` is true (so a half-finished review keeps the reviewer's choice); it takes effect only after a Manager clears the flag with "Looks good".
 - **Target and par.** The product form edits the **target in buy units**; `par = target x packSize` (count units, `packSize` missing counts as 1), recomputed only when the target or pack size changes. An unreviewed imported product (for example par 4, orderUnit "cases", no packSize) therefore already reads as "target 4 cases".
 - "On hand" for a report = the latest non-superseded count per product within the report period, by `countedAt`. A product with no count in the period goes in "Not counted", never treated as zero.
+- **Changed unit (Sprint 7 rule).** When building "on hand", an entry whose stored `countUnit` differs from the product's current `countUnit` is not used, and no older count is used in its place. The product goes in a "recount: unit changed" list instead of being ordered.
 - Staff may enter full order units plus loose count units (for example, 2 cases + 5 tubs) when a product has `packSize`. Stored as one quantity in count units.
 - `showParToStaff` (store setting, default **false**): staff do not see par on the count screen unless the Owner turns it on.
 
@@ -233,6 +234,7 @@ Google Apps Script in a Google Sheet owned by the business account. An hourly ti
 - **The contract.** A request with another `userId` is 409 `WRONG_USER`; more than 100 entries or 100 KB is 413; an entry with no `clientId`, or a non-JSON post, is 400; a wrong `Origin` is 403. A blocked start returns no `geoCheckId` but is still logged. A `clientId` repeated with other content is `CLIENT_ID_CONFLICT`, and the phone retries once with a new one. A new value gets a new `clientId`.
 - **Drafts.** `localStorage` key `count-drafts:v1:<userId>`, written as the person types. Each entry keeps the check that was valid when typed and the unit the person saw. An entry leaves the phone only on `accepted` or `duplicate`. Numbers typed for items no longer on the list are offered for removal.
 - **Refused entries** stay on the review screen with a plain reason. For a refused location check or a fast phone clock, "Still correct" confirms the same number under a new check.
+- **Unit snapshot.** The server writes `countUnit` and `packSize` from the product row on every accepted entry; a correction takes the product's values at correction time, and a duplicate resend changes nothing. Past counts are shown in their own unit (the product's only when the entry has none). Correcting a value whose unit has since changed starts with empty boxes.
 - **Sign out.** `getPendingCount(userId)` counts that user's drafts.
 - **Corrections** are sent at once and need a connection; one being typed is held in memory only. Products that can no longer be counted are read only. The server stores the original's `countedAt`.
 - **Checks.** `npm run check:count`: pure rules and database cases that are rolled back, so no count rows are left on dev. `npm run dev:countable` gives dev products made-up units for rehearsal.
@@ -259,7 +261,7 @@ All business tables carry `storeId`.
 - **enum Cadence**: WEEKLY, BIWEEKLY, MONTHLY. **enum OrderType**: AUTO, AS_NEEDED, TRACK_ONLY.
 - **Product**: id, storeId, name, nameEs?, locationId, sortOrder, orderUnit?, countUnit?, packSize? (Decimal 10,3), par? (Decimal 10,3), cadence, orderType, lastOrderedAt?, cloverItemId?, notes?, needsReview, reviewReasons[], active, createdAt, updatedAt.
 - **ProductSupplier**: productId, supplierId, isPrimary (composite key).
-- **CountEntry** (append-only): id, clientId (unique), storeId, productId, userId, sessionId, geoCheckId?, quantity? (Decimal 10,3, count units; null when notCounted), notCounted, supersedesId? (unique, so corrections form one linear chain), countedAt, receivedAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
+- **CountEntry** (append-only): id, clientId (unique), storeId, productId, userId, sessionId, geoCheckId?, quantity? (Decimal 10,3, count units; null when notCounted), notCounted, countUnit?, packSize? (Decimal 10,3) (both a snapshot of the product's unit and pack size when the server accepted the entry, never sent by the client; null only on dev rows saved before the Sprint 5 snapshot migration), supersedesId? (unique, so corrections form one linear chain), countedAt, receivedAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
 - **AuditLog** (append-only): id, storeId, userId?, action, entityType, entityId, before?, after?, createdAt. A database trigger rejects UPDATE, DELETE and TRUNCATE.
 - **ReportSettings**: storeId (unique), sendDay (0 = Sunday), sendHour, sendMinute, recipients[], active, updatedAt.
 - **SentReport**: id, storeId, periodStart, periodEnd, payload (JSON), status (BUILT / SENT / FAILED), triggeredBy (SCHEDULE / MANUAL), triggeredByUserId?, builtAt, sentAt?.
@@ -406,7 +408,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 - **Q1 — Outside the fence or location denied (STAFF):** settled in Sprint 3: **blocked** from logging in and from starting a count; counts are never accepted off-site and flagged.
 - **Q2 — showParToStaff:** waiting on Gabe; defaults to off and is a setting, so it doesn't block any sprint.
 - **Q3 — Report recipients and send time:** Gabe to confirm before Sprint 10.
-- **Q4 — Units on count entries:** `CountEntry` does not store the count unit. If a product's unit changes after a count, the old number is read in the new unit. Storing it needs a migration; decide before Sprint 7.
+- **Q4 — Units on count entries:** settled and built in Sprint 5: each `CountEntry` stores its `countUnit` and `packSize` (section 5), and Sprint 7 does not order from a count in an old unit (section 4).
 
 ---
 
@@ -419,7 +421,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
 | 3 Geofence         | Done        | Phone test passed on Preview at the shop. The Owner geofence screen moved to Sprint 4. |
 | 4 Admin            | Done        | All 8 tasks built and checked (`check:admin` 74, `check:auth` 42). Prod seeded and `smoke:prod` passed. Rehearsal note: entering numbers on the phone works correctly; the UI could use improvement. |
-| 5 Count screen     | Code complete, awaiting phone test | All tasks built and checked (`check:count` 43, `check:admin` 74, `check:auth` 42). Remaining, by Stephen: push the branch, run the phone checklist section I on Preview, then merge. Done when a full walk-through of the shop can be counted on a phone in one pass. |
+| 5 Count screen     | Code complete, awaiting phone test | All tasks built and checked, including the unit snapshot migration `count_entry_units` (additive; applied to dev, reaches prod on merge) (`check:count` 48, `check:admin` 74, `check:auth` 42). Remaining, by Stephen: push the branch, run the phone checklist section I on Preview, then merge. Done when a full walk-through of the shop can be counted on a phone in one pass. |
 | 6 Offline          | Not started |       |
 | 7 Report engine    | Not started |       |
 | 8 Apps Script      | Not started |       |
