@@ -226,6 +226,23 @@ Google Apps Script in a Google Sheet owned by the business account. An hourly ti
 - **Prod seed guard.** The seed connects only through `DIRECT_URL` and the guard judges that same URL (`scripts/seed/guard.ts`). Refused: `--force` against prod, `--prod-confirm` with a non-prod `DIRECT_URL`, a prod `DATABASE_URL` with a non-prod `DIRECT_URL`, a prod run into a database that already has products, locations or suppliers, and a prod owner PIN equal to the one in `.env`. A dev `DATABASE_URL` with a prod `DIRECT_URL` is the normal prod-seed setup. `npm run smoke:prod` (read-only) checks the live site and the prod counts afterwards.
 - **Sprint 7 rule (decided in Sprint 4).** Products with `needsReview = true` NEVER appear in the order email, whatever their `orderType`; they only appear in a "still in review" count.
 
+### As built in Sprint 5 (these refine the decisions above)
+
+- **One page.** `/count` sends every countable product once; the location list, count list, review and success views are chosen by the URL hash, so moving between them needs no page load. `/count/recent` is a separate page. The bottom nav is hidden inside a location.
+- **Rules in one place.** `src/lib/count/rules.ts` (countable filter, `COUNT_TIMING`, full + loose math, stepper, check acceptance, 3-day cutoff), `submit.ts` (drafts to entries and applying answers), `contract.ts` (request, response and reject codes), `server.ts` (start and sync).
+- **The contract.** A request with another `userId` is 409 `WRONG_USER`; more than 100 entries or 100 KB is 413; an entry with no `clientId`, or a non-JSON post, is 400; a wrong `Origin` is 403. A blocked start returns no `geoCheckId` but is still logged. A `clientId` repeated with other content is `CLIENT_ID_CONFLICT`, and the phone retries once with a new one. A new value gets a new `clientId`.
+- **Drafts.** `localStorage` key `count-drafts:v1:<userId>`, written as the person types. Each entry keeps the check that was valid when typed and the unit the person saw. An entry leaves the phone only on `accepted` or `duplicate`. Numbers typed for items no longer on the list are offered for removal.
+- **Refused entries** stay on the review screen with a plain reason. For a refused location check or a fast phone clock, "Still correct" confirms the same number under a new check.
+- **Sign out.** `getPendingCount(userId)` counts that user's drafts.
+- **Corrections** are sent at once and need a connection; one being typed is held in memory only. Products that can no longer be counted are read only. The server stores the original's `countedAt`.
+- **Checks.** `npm run check:count`: pure rules and database cases that are rolled back, so no count rows are left on dev. `npm run dev:countable` gives dev products made-up units for rehearsal.
+- **Also changed:** the app header wraps on narrow phones, and the location help panel is shared by sign-in and counting (`src/components/GeoHelp.tsx`).
+
+**For the Sprint 6 audit:**
+- Switching to another location needs a new check, which cannot be made offline. Someone who picks the walk-in after losing signal would be blocked.
+- `POST /api/counts/sync` still needs the expired-session grace rule (section 4); the request and response shapes stay.
+- Corrections are online only, and sign-out does not know about one being typed.
+
 ## 5. Data model (target end state)
 
 All business tables carry `storeId`.
@@ -389,6 +406,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 - **Q1 — Outside the fence or location denied (STAFF):** settled in Sprint 3: **blocked** from logging in and from starting a count; counts are never accepted off-site and flagged.
 - **Q2 — showParToStaff:** waiting on Gabe; defaults to off and is a setting, so it doesn't block any sprint.
 - **Q3 — Report recipients and send time:** Gabe to confirm before Sprint 10.
+- **Q4 — Units on count entries:** `CountEntry` does not store the count unit. If a product's unit changes after a count, the old number is read in the new unit. Storing it needs a migration; decide before Sprint 7.
 
 ---
 
@@ -401,7 +419,7 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
 | 3 Geofence         | Done        | Phone test passed on Preview at the shop. The Owner geofence screen moved to Sprint 4. |
 | 4 Admin            | Done        | All 8 tasks built and checked (`check:admin` 74, `check:auth` 42). Prod seeded and `smoke:prod` passed. Rehearsal note: entering numbers on the phone works correctly; the UI could use improvement. |
-| 5 Count screen     | In progress |       |
+| 5 Count screen     | Code complete, awaiting phone test | All tasks built and checked (`check:count` 43, `check:admin` 74, `check:auth` 42). Remaining, by Stephen: push the branch, run the phone checklist section I on Preview, then merge. Done when a full walk-through of the shop can be counted on a phone in one pass. |
 | 6 Offline          | Not started |       |
 | 7 Report engine    | Not started |       |
 | 8 Apps Script      | Not started |       |
