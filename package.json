@@ -22,8 +22,10 @@
     "db:reset:dev": "tsx scripts/db-reset-dev.ts",
     "dev:user": "tsx scripts/dev-user.ts",
     "dev:store-geo": "tsx scripts/dev-store-geo.ts",
+    "dev:countable": "tsx scripts/dev-countable.ts",
     "check:auth": "tsx scripts/check-auth.ts",
     "check:admin": "tsx scripts/check-admin.ts",
+    "check:count": "tsx scripts/check-count.ts",
     "smoke:prod": "tsx scripts/smoke-prod.ts"
   },
   "dependencies": {

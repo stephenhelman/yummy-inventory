@@ -131,6 +131,22 @@ npm run dev:store-geo        # show the current setting
 - `npm run db:reset:dev` clears the location (the seed leaves it unset), so set it again afterwards.
 - Real coordinates for the shop go in only through the Owner screen (Sprint 4) on prod. Prod is never touched by these scripts.
 
+## Rehearsal units for the count screen (Sprint 5)
+
+Imported products have no count unit until they are reviewed, so they do not show on the count screen. To rehearse counting on dev:
+
+```
+npm run dev:countable -- --dry-run
+npm run dev:countable                              # every uncountable product
+npm run dev:countable -- --location "Kitchen Area"
+```
+
+- **Rehearsal data only.** The units are made up: `countUnit` "pcs", and `packSize` 12 on every third product. Do not judge par or orders from them.
+- Only products with no count unit are touched; reviewed units are never overwritten and `needsReview` is unchanged.
+- Each change writes an `AuditLog` row as the Owner, and par is recomputed from the target, as in the app.
+- Same guards as `dev:user`: the prod guard, refuses `VERCEL_ENV=production`, never accepts `--prod-confirm`.
+- To undo it, `npm run db:reset:dev`.
+
 ## Rules to remember
 
 - `prisma migrate dev` and `db push` only ever run against dev (locally). Resetting dev goes only through `npm run db:reset:dev`. If unsure which database a command targets, stop and check `.env`.

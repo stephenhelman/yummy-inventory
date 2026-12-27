@@ -147,10 +147,21 @@ Order quantity = `ceil(max(par - onHand, 0) / packSize)` in order units.
 
 ### Records
 
-- `CountEntry` is append-only. No update or delete code paths exist. A correction is a new row with `supersedesId`.
+- `CountEntry` is append-only. No update or delete code paths exist. A correction is a new row with `supersedesId`. A correction **inherits the original's `countedAt`** (it fixes what was observed then); `receivedAt` records when it was made.
 - Each entry has `clientId` (UUID made on the phone, unique), `countedAt` (phone time when counted), `receivedAt` (server time when synced) and the geofence snapshot.
 - Every admin change writes an `AuditLog` row with before/after JSON, user and time.
 - CSV exports filter by store time zone and include user, role, location reading and fence result.
+
+### Count sessions (decided in the Sprint 5 audit)
+
+- **Countable:** active product, active location, `countUnit` set. A reviewed or unreviewed product with a count unit is countable whatever its `orderType`. Others are hidden; Managers see "N items can't be counted yet" with a link to Review mode.
+- **Location entry:** the in-app location list only. "Start counting" is a count-session start: `recordCountStartCheck`, which returns a `geoCheckId`. Blocked STAFF see the same panels as at login. A new check is needed after switching location, and after 30 minutes, **re-asked only when online**.
+- **Server window:** an entry's `countedAt` must be from 5 minutes before its check to 2 hours after, and no more than 5 minutes ahead of the server. All these numbers are the exported `COUNT_TIMING` constant in `src/lib/count/rules.ts`.
+- **Which checks are accepted:** the user's own, with result `OK` (STAFF) or `EXEMPT` (MANAGER/OWNER), made in the current session or in an earlier session of the same user **on the same Device**. The entry is stored with the check's session.
+- **Submitting:** `POST /api/counts/start` and `POST /api/counts/sync` are route handlers (JSON content type and a matching `Origin`). The phone makes `clientId` and `countedAt`. The duplicate check runs before validation; entries are accepted or rejected one by one; 100 per request.
+- **Entry:** an untouched item submits nothing ("not counted"); an explicit 0 means "we're out"; "Can't count" sets `notCounted` with no quantity. With `packSize` above 1 the person enters full order units plus loose count units. Par is not sent to STAFF unless `showParToStaff` is on.
+- **Unsent input** is kept in `localStorage`, keyed by user and versioned (Sprint 6 replaces it with IndexedDB). Sign out offers Review or Discard (with a confirm).
+- **Corrections:** STAFF see and correct their own entries from today and the two store days before; a correction needs a passing location check.
 
 ### Offline counts
 
@@ -324,7 +335,7 @@ Done when: prod is seeded and smoke-checked, and Gabe could clear the review que
 
 ### Sprint 5 — Count screen (online)
 
-1. Location picker and the deep-link entry (`/count?loc=`).
+1. Location picker (in-app list; there is no QR deep link).
 2. Product list in shelf order, big tap targets, stepper and keyboard entry, "order units + loose" entry where `packSize` exists, "skip / not counted".
 3. Par shown only per `showParToStaff` and role.
 4. Submit writes `CountEntry` rows with `clientId`; staff "my recent counts" with correction (new superseding entry).
@@ -389,8 +400,8 @@ Done when: Gabe can answer "who counted strawberries last Sunday and were they a
 | 1 Schema and seed  | Done        | Init migration (with append-only triggers) applied to dev; dev seeded with 208 products, 9 locations, 14 suppliers, owner Gabe; prod is seeded at the end of Sprint 4 (`docs/PROD_SEED.md`). Dev owner PIN is a throwaway (re-seed after `migrate reset` with your own `SEED_OWNER_PIN`). Open items for Gabe are in `data/seed/review-report.md`. |
 | 2 Auth core        | Done        | Phone test passed on Preview (iPhone). Android not yet tested; the service-worker question for Android is still open (ask Stephen before adding one). |
 | 3 Geofence         | Done        | Phone test passed on Preview at the shop. The Owner geofence screen moved to Sprint 4. |
-| 4 Admin            | Code complete, awaiting prod seed | All 8 tasks built and checked (`check:admin` 74, `check:auth` 42). Remaining, by Stephen: run the prod seed (`docs/PROD_SEED.md`), `npm run smoke:prod`, then the phone checklist section H on Preview. Done when prod is seeded and smoke-checked. |
-| 5 Count screen     | Not started |       |
+| 4 Admin            | Done        | All 8 tasks built and checked (`check:admin` 74, `check:auth` 42). Prod seeded and `smoke:prod` passed. Rehearsal note: entering numbers on the phone works correctly; the UI could use improvement. |
+| 5 Count screen     | In progress |       |
 | 6 Offline          | Not started |       |
 | 7 Report engine    | Not started |       |
 | 8 Apps Script      | Not started |       |
