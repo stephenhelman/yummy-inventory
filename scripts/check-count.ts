@@ -6,7 +6,7 @@ import { Prisma } from "../src/generated/prisma/client";
 import { assertNotProd } from "./check-env";
 import { databaseChecks } from "./check-count-db";
 import { applyEdit, draftKey, emptyDraft, parseDraft, restamp, type Draft } from "../src/lib/count/draft";
-import { applyResults, buildSubmission, renameEntry, sendAll, type PostOutcome } from "../src/lib/count/submit";
+import { applyResults, buildSubmission, correctionValues, isCorrection, renameEntry, sendAll, type PostOutcome } from "../src/lib/count/submit";
 import type { SyncEntry, SyncResult } from "../src/lib/count/contract";
 import { discardPending, getPendingCount } from "../src/lib/offline/pending";
 import {
@@ -280,6 +280,22 @@ async function main() {
     } finally {
       delete (globalThis as { window?: unknown }).window;
     }
+  });
+  check("corrections: the editor starts from the saved value, and only a real change can be saved", () => {
+    eq(JSON.stringify(correctionValues("24", { quantity: "53" })), JSON.stringify({ full: "2", loose: "5", cantCount: false }), "split");
+    eq(JSON.stringify(correctionValues(null, { quantity: "2.5" })), JSON.stringify({ full: "", loose: "2.5", cantCount: false }), "plain");
+    eq(JSON.stringify(correctionValues("24", { quantity: null })), JSON.stringify({ full: "", loose: "", cantCount: true }), "can't count");
+    const p = product("a", "24");
+    const entry = (full: string, loose: string, cantCount = false) =>
+      ({ full, loose, cantCount, productId: "a", clientId: "c", countedAt: new Date().toISOString(), geoCheckId: "g", countUnit: "bags" });
+    eq(isCorrection(p, entry("2", "5"), { quantity: "53" }), false, "unchanged");
+    eq(isCorrection(p, entry("", "53"), { quantity: "53.000" }), false, "same total typed differently");
+    eq(isCorrection(p, entry("2", "6"), { quantity: "53" }), true, "changed");
+    eq(isCorrection(p, entry("", "", true), { quantity: "53" }), true, "to can't count");
+    eq(isCorrection(p, entry("", "", true), { quantity: null }), false, "still can't count");
+    eq(isCorrection(p, entry("", "0"), { quantity: null }), true, "can't count to 0");
+    eq(isCorrection(p, entry("", ""), { quantity: "53" }), false, "emptied");
+    eq(isCorrection(p, entry("", "x"), { quantity: "53" }), false, "unreadable");
   });
   check("batch size is 100", () => {
     assert(MAX_BATCH === 100, "MAX_BATCH");

@@ -2,8 +2,8 @@
 // network is passed in. An entry leaves the phone's draft only when the server says accepted or duplicate.
 import { Prisma } from "@/generated/prisma/browser";
 import type { RejectCode, SyncEntry, SyncResult } from "./contract";
-import type { Draft, DraftEntry } from "./draft";
-import { MAX_BATCH, combineQuantity } from "./rules";
+import type { Draft, DraftEntry, DraftValues } from "./draft";
+import { MAX_BATCH, combineQuantity, splitQuantity } from "./rules";
 
 export interface SubmitProduct {
   id: string;
@@ -46,6 +46,26 @@ export function buildSubmission(products: SubmitProduct[], draft: Draft) {
     else send.push(result);
   }
   return { send, broken };
+}
+
+// ---------- corrections ----------
+
+/** The editor's starting text for a saved value. */
+export function correctionValues(packSize: string | null, saved: { quantity: string | null }): DraftValues {
+  if (saved.quantity === null) return { full: "", loose: "", cantCount: true };
+  const q = new Prisma.Decimal(saved.quantity);
+  const split = splitQuantity(q, packSize === null ? null : new Prisma.Decimal(packSize));
+  return split
+    ? { full: split.full.toFixed(), loose: split.loose.toFixed(), cantCount: false }
+    : { full: "", loose: q.toFixed(), cantCount: false };
+}
+
+/** Does the editor hold something different from what is saved, and sendable? */
+export function isCorrection(product: SubmitProduct, entry: DraftEntry, saved: { quantity: string | null }): boolean {
+  const next = toSyncEntry(product, entry);
+  if (typeof next === "string") return false;
+  if (next.quantity === null || saved.quantity === null) return next.quantity !== saved.quantity;
+  return !new Prisma.Decimal(next.quantity).eq(saved.quantity);
 }
 
 export interface Rejection {

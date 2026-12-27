@@ -6,6 +6,7 @@ import type { SyncEntry, SyncResult } from "../src/lib/count/contract";
 import { loadCountCatalog } from "../src/lib/count/catalog";
 import { applyEdit, emptyDraft } from "../src/lib/count/draft";
 import { buildSubmission } from "../src/lib/count/submit";
+import { loadRecentCounts } from "../src/lib/count/recent";
 import { MAX_BODY_BYTES, readJsonPost } from "../src/lib/count/http";
 import { startCount, syncCounts, type CountUser } from "../src/lib/count/server";
 
@@ -359,6 +360,34 @@ export async function databaseChecks(db: PrismaClient, check: AddCheck) {
     eq(results.map(said).join(), "accepted,accepted,accepted", "accepted");
     const rows = await Promise.all(results.map((r) => w.tx.countEntry.findUniqueOrThrow({ where: { id: idOf(r) } })));
     eq(rows.map((r) => `${r.quantity?.toString() ?? "-"}/${r.notCounted}`).join(), "53/false,2.5/false,-/true", "stored");
+  });
+
+  dbCheck("recent: own entries from three days, one item per chain, latest value first", async (w) => {
+    const eggs = await w.product("eggs", { sortOrder: 2, par: 6 });
+    const first = idOf(await w.one({ quantity: "5" }));
+    const second = idOf(await w.one({ supersedesId: first, quantity: "6" }));
+    await w.one({ supersedesId: second, quantity: "7" });
+    await w.one({ productId: eggs.id, quantity: null, notCounted: true });
+    const other = await w.person("STAFF");
+    await w.one({ geoCheckId: await w.geoCheck(other) }, other);
+    await w.tx.countEntry.create({
+      data: { clientId: randomUUID(), storeId: store.id, productId: w.tortillas.id, userId: w.staff.id, sessionId: w.staff.sessionId, quantity: 1, countedAt: ago(4 * 24 * HOUR) },
+    });
+    await w.tx.store.update({ where: { id: store.id }, data: { showParToStaff: false } });
+    const mine = () => loadRecentCounts(w.tx, { id: w.staff.id, storeId: store.id, role: "STAFF" });
+
+    const days = await mine();
+    const items = days.flatMap((day) => day.locations.flatMap((l) => l.items));
+    eq(items.length, 2, "one item per chain, nobody else's, nothing 4 days old");
+    eq(items[0].latest.quantity, "7", "latest");
+    eq(items[0].earlier.map((v) => v.quantity).join(), "6,5", "history, newest first");
+    eq(items[1].latest.notCounted, true, "can't count");
+    eq(items[1].countable, true, "countable");
+    eq(JSON.stringify(days).includes('"par"'), false, "no par for STAFF");
+
+    await w.tx.product.update({ where: { id: eggs.id }, data: { active: false } });
+    const after = (await mine()).flatMap((day) => day.locations.flatMap((l) => l.items));
+    eq(after[1].countable, false, "inactive product is read only");
   });
 
   // ---------- catalog ----------

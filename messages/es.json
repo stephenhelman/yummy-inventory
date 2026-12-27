@@ -587,7 +587,7 @@
     "reload": "Volver a cargar",
     "notStored": "Este teléfono no está guardando lo que escribes. No cierres la app antes de enviar.",
     "geo": {
-      "outside": "El personal solo puede contar en la tienda. Entra y toca Intentar de nuevo. Lo que escribiste está guardado.",
+      "outside": "El personal solo puede contar en la tienda. Entra y toca Intentar de nuevo.",
       "denied": "El personal solo cuenta en la tienda, así que la app necesita tu ubicación. Actívala para esta app y toca Intentar de nuevo.",
       "notConfigured": "El dueño debe configurar la ubicación de la tienda antes de que el personal pueda contar. Pregúntale al dueño."
     },
@@ -613,6 +613,25 @@
       "PRODUCT_NOT_COUNTABLE": "Este artículo ya no se puede contar.",
       "UNIT_CHANGED": "La unidad cambió. Escríbelo de nuevo.",
       "OTHER": "No se aceptó. Escríbelo de nuevo."
-    }
+    },
+    "recentTitle": "Mis conteos recientes",
+    "recentHint": "Tus conteos de hoy y de los dos días anteriores.",
+    "recentNone": "No tienes conteos en los últimos 3 días.",
+    "today": "Hoy",
+    "correct": "Corregir",
+    "correctedTag": "Corregido",
+    "cannotCorrect": "No se puede cambiar",
+    "earlier": "{count, plural, one {Valor anterior} other {# valores anteriores}}",
+    "replacedAt": "cambiado {when}",
+    "backToCount": "Volver a contar",
+    "correctTitle": "Corregir este conteo",
+    "was": "Antes: {value}",
+    "saveCorrection": "Guardar corrección",
+    "cancel": "Cancelar",
+    "corrected": "Corrección guardada.",
+    "alreadyCorrected": "Esto ya se había corregido. Ahora se muestra el valor más reciente.",
+    "tooOld": "Este conteo es demasiado antiguo para corregirlo.",
+    "checkAgain": "No se aceptó tu comprobación de ubicación. Toca Guardar otra vez.",
+    "signedOutShort": "Se cerró tu sesión."
   }
 }

@@ -587,7 +587,7 @@
     "reload": "Reload",
     "notStored": "This phone is not saving what you type. Do not close the app before sending.",
     "geo": {
-      "outside": "Staff can only count at the shop. Walk in and tap Try again. What you typed is saved.",
+      "outside": "Staff can only count at the shop. Walk in and tap Try again.",
       "denied": "Staff count only at the shop, so the app needs your location. Turn it on for this app, then tap Try again.",
       "notConfigured": "The owner needs to set the shop location before staff can count. Ask the owner."
     },
@@ -613,6 +613,25 @@
       "PRODUCT_NOT_COUNTABLE": "This item can’t be counted any more.",
       "UNIT_CHANGED": "The unit changed. Enter it again.",
       "OTHER": "This was not accepted. Enter it again."
-    }
+    },
+    "recentTitle": "My recent counts",
+    "recentHint": "Your counts from today and the two days before.",
+    "recentNone": "You have no counts in the last 3 days.",
+    "today": "Today",
+    "correct": "Correct",
+    "correctedTag": "Corrected",
+    "cannotCorrect": "Can’t be changed",
+    "earlier": "{count, plural, one {Earlier value} other {# earlier values}}",
+    "replacedAt": "changed {when}",
+    "backToCount": "Back to counting",
+    "correctTitle": "Correct this count",
+    "was": "Was: {value}",
+    "saveCorrection": "Save correction",
+    "cancel": "Cancel",
+    "corrected": "Correction saved.",
+    "alreadyCorrected": "This was already corrected. The latest value is shown now.",
+    "tooOld": "This count is too old to correct.",
+    "checkAgain": "Your location check was not accepted. Tap Save again.",
+    "signedOutShort": "You were signed out."
   }
 }

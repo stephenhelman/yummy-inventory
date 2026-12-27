@@ -75,5 +75,16 @@
 .notCounted ul { margin: 0; padding-left: 1.25rem; color: var(--muted); display: grid; gap: 0.25rem; }
 .itemMain:focus-visible, .notCounted summary:focus-visible { outline: 3px solid var(--fg); outline-offset: -3px; }
 
+.day { display: grid; gap: 0.5rem; }
+.dayName { font-size: 1.25rem; }
+.group { display: grid; gap: 0.375rem; }
+.groupName { font-size: 1rem; color: var(--muted); }
+.recentRow { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; }
+.recentRow .itemValue { text-align: left; }
+.history { padding: 0 0.75rem 0.5rem; }
+.history summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.history ul { margin: 0; padding-left: 1.25rem; color: var(--muted); }
+.secondaryLink { min-height: 3.5rem; display: grid; place-items: center; border-radius: var(--radius); border: 2px solid var(--accent); background: #fff; color: var(--accent); font-weight: 700; font-size: 1.0625rem; text-decoration: none; }
+
 .overlay { position: fixed; inset: 0; z-index: 10; background: rgba(42, 31, 26, 0.6); overflow: auto; padding: var(--space-3); display: grid; place-items: center; }
 .dialog { background: var(--bg); border-radius: var(--radius); padding: var(--space-3); width: 100%; max-width: 30rem; display: grid; gap: var(--space-3); }

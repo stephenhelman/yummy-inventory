@@ -29,6 +29,29 @@ export interface CountCatalog {
   uncountable: number;
 }
 
+interface ProductColumns {
+  id: string;
+  name: string;
+  nameEs: string | null;
+  countUnit: string | null;
+  orderUnit: string | null;
+  packSize: { toString(): string } | null;
+  par: { toString(): string } | null;
+}
+
+/** One product as the phone sees it. Without `showPar` the par key is not there at all. */
+export function toCountProduct(p: ProductColumns, showPar: boolean): CountProduct {
+  return {
+    id: p.id,
+    name: p.name,
+    nameEs: p.nameEs,
+    countUnit: p.countUnit ?? "",
+    orderUnit: p.orderUnit,
+    packSize: p.packSize === null ? null : p.packSize.toString(),
+    ...(showPar && p.par !== null ? { par: p.par.toString() } : {}),
+  };
+}
+
 export async function loadCountCatalog(client: DbClient, user: { storeId: string; role: Role }): Promise<CountCatalog> {
   const leader = hasRole(user.role, "MANAGER");
   const [store, locations, uncountable] = await Promise.all([
@@ -58,12 +81,7 @@ export async function loadCountCatalog(client: DbClient, user: { storeId: string
         id: l.id,
         name: l.name,
         nameEs: l.nameEs,
-        products: l.products.map(({ par, packSize, countUnit, ...p }) => ({
-          ...p,
-          countUnit: countUnit as string,
-          packSize: packSize === null ? null : packSize.toString(),
-          ...(showPar && par !== null ? { par: par.toString() } : {}),
-        })),
+        products: l.products.map((p) => toCountProduct(p, showPar)),
       })),
   };
 }

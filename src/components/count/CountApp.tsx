@@ -355,6 +355,7 @@ export function CountApp({ userId, role, catalog }: Props) {
             );
           })}
         </ul>
+        <Link href="/count/recent" className={styles.secondaryLink}>{t("recentTitle")}</Link>
       </div>
     );
   }
@@ -371,6 +372,7 @@ export function CountApp({ userId, role, catalog }: Props) {
           {done.notCounted > 0 && <p>{t("notCounted", { count: done.notCounted })}</p>}
         </div>
         <button type="button" className={styles.primary} onClick={another}>{t("another")}</button>
+        <Link href="/count/recent" className={styles.secondaryLink}>{t("recentTitle")}</Link>
       </div>
     );
   }
