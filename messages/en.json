@@ -122,13 +122,18 @@
   },
   "shell": {
     "logout": "Sign out",
-    "pendingCounts": "{count, plural, one {# count is still waiting to send. Connect to the internet and wait for it to send before signing out.} other {# counts are still waiting to send. Connect to the internet and wait for them to send before signing out.}}",
+    "pendingCounts": "{count, plural, one {# count has not been sent yet.} other {# counts have not been sent yet.}}",
     "roles": {
       "STAFF": "Staff",
       "MANAGER": "Manager",
       "OWNER": "Owner"
     },
-    "changePin": "Change PIN"
+    "changePin": "Change PIN",
+    "reviewPending": "Review",
+    "discard": "Discard",
+    "discardConfirm": "{count, plural, one {Discard # count? This can’t be undone.} other {Discard # counts? This can’t be undone.}}",
+    "discardYes": "Discard and sign out",
+    "cancel": "Cancel"
   },
   "admin": {
     "title": "Admin",
@@ -555,7 +560,6 @@
     "progress": "{done} of {total}",
     "nextEmpty": "Next empty",
     "allDone": "All filled in",
-    "entered": "{count} entered",
     "full": "Full {unit}",
     "loose": "Loose {unit}",
     "packs": "packs",
@@ -586,6 +590,29 @@
       "outside": "Staff can only count at the shop. Walk in and tap Try again. What you typed is saved.",
       "denied": "Staff count only at the shop, so the app needs your location. Turn it on for this app, then tap Try again.",
       "notConfigured": "The owner needs to set the shop location before staff can count. Ask the owner."
+    },
+    "review": "Review ({count})",
+    "reviewTitle": "Review: {location}",
+    "send": "{count, plural, =0 {Nothing to send} one {Send # count} other {Send # counts}}",
+    "sending": "Sending…",
+    "keepCounting": "Keep counting",
+    "notCounted": "Not counted ({count})",
+    "sent": "Sent ✓",
+    "stillCorrect": "Still correct",
+    "needFix": "{count, plural, one {# item was not sent. See below.} other {# items were not sent. See below.}}",
+    "sendFailed": "Could not send. Nothing is lost. Check your signal and try again.",
+    "doneSent": "{count, plural, one {# count sent} other {# counts sent}}",
+    "doneCant": "{count} marked “can’t count”",
+    "another": "Count another location",
+    "orphans": "{count, plural, one {# typed number is for an item that is no longer on the list.} other {# typed numbers are for items that are no longer on the list.}}",
+    "remove": "Remove",
+    "reject": {
+      "GEO_CHECK_INVALID": "Your location check was not accepted. Confirm this number again.",
+      "GEO_CHECK_EXPIRED": "Your location check is too old for this. Confirm this number again.",
+      "COUNTED_AT_FUTURE": "Check the phone’s clock, then confirm this number again.",
+      "PRODUCT_NOT_COUNTABLE": "This item can’t be counted any more.",
+      "UNIT_CHANGED": "The unit changed. Enter it again.",
+      "OTHER": "This was not accepted. Enter it again."
     }
   }
 }

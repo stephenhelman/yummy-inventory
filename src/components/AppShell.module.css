@@ -11,7 +11,9 @@
 .logout { display: grid; gap: 0.25rem; justify-items: end; }
 .logoutButton { min-height: 44px; padding: 0 1rem; border-radius: 10px; border: 1px solid #c2410c; background: transparent; color: #c2410c; font-weight: 600; cursor: pointer; }
 .logoutButton:disabled { opacity: 0.6; }
-.logoutWarn { margin: 0; max-width: 16rem; font-size: 0.8rem; color: #b91c1c; text-align: right; }
+.logoutWarn { max-width: 18rem; display: grid; gap: 0.375rem; font-size: 0.875rem; font-weight: 600; color: #b91c1c; text-align: right; }
+.logoutChoices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.logoutDanger { min-height: 44px; padding: 0 1rem; border-radius: 10px; border: 1px solid #b91c1c; background: #b91c1c; color: #fff; font-weight: 600; cursor: pointer; }
 .pinLink { font-size: 0.8rem; color: #c2410c; text-decoration: underline; min-height: 1.5rem; display: inline-flex; align-items: center; }
 
 /* The staff setup sheet is printed from inside the app: leave out the header and the tab bar. */

@@ -2,20 +2,24 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { Role } from "@/generated/prisma/client";
 import { GeoHelp } from "@/components/GeoHelp";
 import { useActivityHeartbeat } from "@/components/admin/useActivityHeartbeat";
 import type { CountCatalog, CountLocation, CountProduct } from "@/lib/count/catalog";
-import { applyEdit, emptyDraft, type Draft, type DraftValues } from "@/lib/count/draft";
+import { applyEdit, emptyDraft, restamp, type Draft, type DraftValues } from "@/lib/count/draft";
 import { needsRecheck } from "@/lib/count/rules";
-import { startCheck, type StartOutcome } from "./api";
+import { applyResults, buildSubmission, renameEntry, sendAll, type PostOutcome, type Rejection } from "@/lib/count/submit";
+import { postCounts, startCheck, type StartOutcome } from "./api";
 import { CountRow, isFilled } from "./CountRow";
 import { newClientId, readDraft, writeDraft } from "./draft-storage";
+import { ReviewList } from "./ReviewList";
 import styles from "./count.module.css";
 
 // The count screen (docs/SPRINT_PLAN.md Sprint 5). What is typed is written to the phone as it is typed, so
-// nothing is lost to a reload, a lapsed location check or a sign-out. Submitting comes with the review view.
+// nothing is lost to a reload, a lapsed location check or a sign-out. It leaves the phone only when the server
+// answers that it is saved.
 
 interface Props {
   userId: string;
@@ -25,9 +29,13 @@ interface Props {
 
 type Problem = Exclude<StartOutcome, { kind: "ok" }>;
 /** An edit waiting for a new location check. */
-type Held = { product: CountProduct; patch: Partial<DraftValues> } | null;
+type Held = (() => void) | null;
+type SendProblem = Exclude<PostOutcome, { kind: "ok" }>["kind"];
+/** The success view. */
+type Done = { sent: number; cantCount: number; notCounted: number };
 
-const hashLocation = () => new URLSearchParams(window.location.hash.slice(1)).get("loc");
+const hashParams = () => new URLSearchParams(window.location.hash.slice(1));
+const hashLocation = () => hashParams().get("loc");
 
 export function CountApp({ userId, role, catalog }: Props) {
   const t = useTranslations("count");
@@ -41,6 +49,15 @@ export function CountApp({ userId, role, catalog }: Props) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [held, setHeld] = useState<Held>(null);
   const [signedOut, setSignedOut] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const [sendProblem, setSendProblem] = useState<SendProblem | null>(null);
+  const [sent, setSent] = useState<ReadonlySet<string>>(new Set()); // saved while this location was open
+  const [rejected, setRejected] = useState<Record<string, Rejection>>({});
+  const [done, setDone] = useState<Done | null>(null);
+  const sentRef = useRef<{ location: string | null; all: Map<string, boolean> }>({ location: null, all: new Map() }); // id -> can't count
+  const router = useRouter();
   const pushed = useRef(false);
   const focused = useRef<string | null>(null);
 
@@ -64,6 +81,14 @@ export function CountApp({ userId, role, catalog }: Props) {
   const show = useCallback(() => {
     const id = hashLocation();
     focused.current = null;
+    if (id !== sentRef.current.location) {
+      sentRef.current = { location: id, all: new Map() };
+      setSent(new Set());
+      setRejected({});
+    }
+    setDone(null);
+    setSendProblem(null);
+    setReviewing(!!id && hashParams().get("view") === "review");
     setLocationId(id);
     setStarted(!!id && !needsRecheck(draftRef.current.check, { locationId: id, now: Date.now(), online: navigator.onLine }));
     setProblem(null);
@@ -96,6 +121,28 @@ export function CountApp({ userId, role, catalog }: Props) {
     pushed.current = true;
     window.location.hash = `loc=${id}`;
   };
+  const openReview = () => {
+    pushed.current = true;
+    window.location.hash = `loc=${locationId}&view=review`;
+  };
+  /** From review back to the list, optionally at one product. */
+  const toList = (productId?: string) => {
+    window.history.replaceState(null, "", `${window.location.pathname}#loc=${locationId}`);
+    show();
+    setStarted(true); // they were already counting; the next edit asks for a new check if one is due
+    if (productId) {
+      requestAnimationFrame(() => {
+        focused.current = productId;
+        document.getElementById(`p-${productId}`)?.scrollIntoView({ block: "center" });
+      });
+    }
+  };
+  /** After sending: the picker, without the finished location behind it. */
+  const another = () => {
+    window.history.replaceState(null, "", window.location.pathname);
+    show();
+    pushed.current = false;
+  };
   const toPicker = () => {
     if (pushed.current) {
       pushed.current = false;
@@ -121,7 +168,7 @@ export function CountApp({ userId, role, catalog }: Props) {
       // Clearing something never needs a check.
       const clearing = !after.full && !after.loose && !after.cantCount;
       if (!clearing && id && needsRecheck(draftRef.current.check, { locationId: id, now: Date.now(), online: navigator.onLine })) {
-        setHeld({ product, patch });
+        setHeld(() => () => write(product, patch));
         return;
       }
       write(product, patch);
@@ -141,9 +188,60 @@ export function CountApp({ userId, role, catalog }: Props) {
       return;
     }
     update((d) => ({ ...d, check: { locationId: id, geoCheckId: outcome.geoCheckId, checkedAt: Date.now() } }));
-    if (held) write(held.product, held.patch);
+    held?.();
     setHeld(null);
     setStarted(true);
+  }
+
+  /** "Still correct": the same number again, under a check the server accepts. */
+  function confirm(productId: string) {
+    const run = () =>
+      update((d) => restamp(d, productId, { geoCheckId: d.check?.geoCheckId ?? "", now: new Date(), newId: newClientId }));
+    if (locationId && needsRecheck(draftRef.current.check, { locationId, now: Date.now(), online: navigator.onLine })) {
+      setHeld(() => run);
+      return;
+    }
+    run();
+  }
+
+  async function submit() {
+    if (!location || sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    setSendProblem(null);
+    const { send, broken } = buildSubmission(location.products, draftRef.current);
+    const refused: Record<string, Rejection> = {};
+    const session = sentRef.current;
+
+    const stopped = await sendAll(send, {
+      post: (batch) => postCounts(userId, batch),
+      newId: newClientId,
+      renamed: (from, to) => update((d) => renameEntry(d, from, to)),
+      answered: (batch, results) => {
+        const applied = applyResults(draftRef.current, batch, results);
+        update(() => applied.draft);
+        for (const id of applied.saved) session.all.set(id, batch.find((e) => e.productId === id)?.notCounted === true);
+        Object.assign(refused, applied.rejected);
+      },
+    });
+
+    sendingRef.current = false;
+    setSending(false);
+    if (sentRef.current !== session) return; // they moved on while it was sending
+    setSent(new Set(session.all.keys()));
+    setRejected(refused);
+    // The list on screen is out of date: fetch it again.
+    if (Object.values(refused).some((r) => r.code === "PRODUCT_NOT_COUNTABLE" || r.code === "UNIT_CHANGED")) router.refresh();
+    if (stopped) {
+      setSendProblem(stopped.kind);
+      if (stopped.kind === "signedOut") setSignedOut(true);
+      return;
+    }
+    if (Object.keys(refused).length === 0 && broken.length === 0) {
+      const cantCount = [...session.all.values()].filter(Boolean).length;
+      setDone({ sent: session.all.size - cantCount, cantCount, notCounted: location.products.length - session.all.size });
+      window.scrollTo(0, 0);
+    }
   }
 
   function focusNextEmpty() {
@@ -153,6 +251,7 @@ export function CountApp({ userId, role, catalog }: Props) {
     for (let step = 1; step <= list.length; step++) {
       const product = list[(from + step) % list.length];
       if (isFilled(product, draftRef.current.entries[product.id])) continue;
+      if (sent.has(product.id) && !draftRef.current.entries[product.id]) continue;
       const row = document.getElementById(`p-${product.id}`);
       focused.current = product.id;
       row?.scrollIntoView({ block: "center" });
@@ -202,11 +301,40 @@ export function CountApp({ userId, role, catalog }: Props) {
 
   if (!draft) return null;
 
+  const listed = new Set(catalog.locations.flatMap((l) => l.products.map((p) => p.id)));
+  const orphans = Object.keys(draft.entries).filter((id) => !listed.has(id));
+  const removeOrphans = () =>
+    update((d) => ({ ...d, entries: Object.fromEntries(Object.entries(d.entries).filter(([id]) => listed.has(id))) }));
+  const orphanNote = orphans.length > 0 && (
+    <div className={styles.banner} role="alert">
+      <p>{t("orphans", { count: orphans.length })}</p>
+      <button type="button" className={styles.link} onClick={removeOrphans}>{t("remove")}</button>
+    </div>
+  );
+
+  const dialog = held && location && (
+    <div className={styles.overlay}>
+      <div className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="recheck-title">
+        <h2 id="recheck-title">{t("recheckTitle")}</h2>
+        <p>{t("recheckBody")}</p>
+        {banners}
+        {problem && trouble(problem, () => void check(location.id))}
+        {(!hasRetry || checking) && (
+          <button type="button" className={styles.primary} autoFocus disabled={checking} onClick={() => void check(location.id)}>
+            {checking ? t("starting") : t("recheck")}
+          </button>
+        )}
+        <button type="button" className={styles.secondary} onClick={() => { setHeld(null); setProblem(null); }}>{t("notNow")}</button>
+      </div>
+    </div>
+  );
+
   if (!location) {
     return (
       <div className={styles.screen}>
         <h1 className={styles.title}>{t("choose")}</h1>
         {banners}
+        {orphanNote}
         {catalog.uncountable > 0 && (
           <Link href="/admin/review" className={styles.warn}>{t("uncountable", { count: catalog.uncountable })}</Link>
         )}
@@ -231,6 +359,45 @@ export function CountApp({ userId, role, catalog }: Props) {
     );
   }
 
+  const typed = location.products.filter((p) => draft.entries[p.id]).length;
+
+  if (done) {
+    return (
+      <div className={styles.screen}>
+        <h1 className={styles.title}>{nameOf(location)}</h1>
+        <div className={styles.success} role="status">
+          <p>{t("doneSent", { count: done.sent })}</p>
+          {done.cantCount > 0 && <p>{t("doneCant", { count: done.cantCount })}</p>}
+          {done.notCounted > 0 && <p>{t("notCounted", { count: done.notCounted })}</p>}
+        </div>
+        <button type="button" className={styles.primary} onClick={another}>{t("another")}</button>
+      </div>
+    );
+  }
+
+  if (reviewing) {
+    const { send, broken } = buildSubmission(location.products, draft);
+    const refused = location.products.filter((p) => draft.entries[p.id] && rejected[p.id]?.clientId === draft.entries[p.id].clientId);
+    return (
+      <div className={styles.screen}>
+        <h1 className={styles.title}>{t("reviewTitle", { location: nameOf(location) })}</h1>
+        {banners}
+        {sendProblem === "network" && <p className={styles.banner} role="alert">{t("sendFailed")}</p>}
+        {sendProblem === "wrongUser" && <p className={styles.banner} role="alert">{t("wrongUser")}</p>}
+        {sent.size > 0 && <p className={styles.success} role="status">{t("doneSent", { count: sent.size })}</p>}
+        {(refused.length > 0 || broken.length > 0) && !sending && (
+          <p className={styles.banner} role="alert">{t("needFix", { count: new Set([...broken.map((b) => b.productId), ...refused.map((p) => p.id)]).size })}</p>
+        )}
+        <ReviewList products={location.products} draft={draft} sent={sent} rejected={rejected} onEdit={toList} onConfirm={confirm} />
+        <button type="button" className={styles.primary} disabled={sending || send.length === 0} onClick={() => void submit()}>
+          {sending ? t("sending") : t("send", { count: send.length })}
+        </button>
+        <button type="button" className={styles.secondary} onClick={() => toList()}>{t("keepCounting")}</button>
+        {dialog}
+      </div>
+    );
+  }
+
   if (!started) {
     return (
       <div className={styles.screen}>
@@ -243,22 +410,25 @@ export function CountApp({ userId, role, catalog }: Props) {
             {checking ? t("starting") : t("start")}
           </button>
         )}
+        {typed > 0 && (
+          <button type="button" className={styles.secondary} onClick={openReview}>{t("review", { count: typed })}</button>
+        )}
         {role === "STAFF" && <LocationNotice />}
         <button type="button" className={styles.secondary} onClick={toPicker}>{t("back")}</button>
       </div>
     );
   }
 
-  const done = location.products.filter((p) => isFilled(p, draft.entries[p.id])).length;
+  const filled = location.products.filter((p) => isFilled(p, draft.entries[p.id]) || (sent.has(p.id) && !draft.entries[p.id])).length;
   return (
     <div className={styles.screen}>
       <header className={styles.top}>
         <div>
           <h1 className={styles.topName}>{nameOf(location)}</h1>
-          <p className={styles.progress}>{t("progress", { done, total: location.products.length })}</p>
+          <p className={styles.progress}>{t("progress", { done: filled, total: location.products.length })}</p>
         </div>
-        <button type="button" className={styles.next} onClick={focusNextEmpty} disabled={done === location.products.length}>
-          {done === location.products.length ? t("allDone") : t("nextEmpty")}
+        <button type="button" className={styles.next} onClick={focusNextEmpty} disabled={filled === location.products.length}>
+          {filled === location.products.length ? t("allDone") : t("nextEmpty")}
         </button>
       </header>
       {banners}
@@ -271,30 +441,17 @@ export function CountApp({ userId, role, catalog }: Props) {
         }}
       >
         {location.products.map((p) => (
-          <CountRow key={p.id} product={p} entry={draft.entries[p.id]} onChange={change} />
+          <CountRow key={p.id} product={p} entry={draft.entries[p.id]} sent={sent.has(p.id)} onChange={change} />
         ))}
       </ul>
       <div className={styles.foot}>
         <button type="button" className={styles.secondary} onClick={toPicker}>{t("back")}</button>
-        <p className={styles.entered}>{t("entered", { count: location.products.filter((p) => draft.entries[p.id]).length })}</p>
+        <button type="button" className={styles.primary} disabled={typed === 0} onClick={openReview}>
+          {t("review", { count: typed })}
+        </button>
       </div>
 
-      {held && (
-        <div className={styles.overlay}>
-          <div className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="recheck-title">
-            <h2 id="recheck-title">{t("recheckTitle")}</h2>
-            <p>{t("recheckBody")}</p>
-            {banners}
-            {problem && trouble(problem, () => void check(location.id))}
-            {(!hasRetry || checking) && (
-              <button type="button" className={styles.primary} autoFocus disabled={checking} onClick={() => void check(location.id)}>
-                {checking ? t("starting") : t("recheck")}
-              </button>
-            )}
-            <button type="button" className={styles.secondary} onClick={() => { setHeld(null); setProblem(null); }}>{t("notNow")}</button>
-          </div>
-        </div>
-      )}
+      {dialog}
     </div>
   );
 }

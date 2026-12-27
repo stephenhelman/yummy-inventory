@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient, Role } from "../src/generated/prisma/client";
 import type { SyncEntry, SyncResult } from "../src/lib/count/contract";
 import { loadCountCatalog } from "../src/lib/count/catalog";
+import { applyEdit, emptyDraft } from "../src/lib/count/draft";
+import { buildSubmission } from "../src/lib/count/submit";
 import { MAX_BODY_BYTES, readJsonPost } from "../src/lib/count/http";
 import { startCount, syncCounts, type CountUser } from "../src/lib/count/server";
 
@@ -338,6 +340,25 @@ export async function databaseChecks(db: PrismaClient, check: AddCheck) {
       },
     });
     eq(said(await w.one({ supersedesId: old.id })), "CORRECTION_WINDOW_CLOSED", "4 days old");
+  });
+
+  dbCheck("submit: what the screen builds from a draft is what the server accepts and stores", async (w) => {
+    const cases = await w.product("cases", { packSize: 24 });
+    const cant = await w.product("cant");
+    let draft = emptyDraft();
+    const type = (id: string, patch: object) =>
+      (draft = applyEdit(draft, { id, countUnit: "bags" }, patch, { geoCheckId: w.staffCheck, now: new Date(), newId: randomUUID }));
+    type(cases.id, { full: "2", loose: "5" });
+    type(w.tortillas.id, { loose: "2,5" });
+    type(cant.id, { cantCount: true });
+    const { send } = buildSubmission(
+      [{ id: cases.id, countUnit: "bags", packSize: "24" }, { id: w.tortillas.id, countUnit: "bags", packSize: null }, { id: cant.id, countUnit: "bags", packSize: null }],
+      draft,
+    );
+    const results = await w.send(send);
+    eq(results.map(said).join(), "accepted,accepted,accepted", "accepted");
+    const rows = await Promise.all(results.map((r) => w.tx.countEntry.findUniqueOrThrow({ where: { id: idOf(r) } })));
+    eq(rows.map((r) => `${r.quantity?.toString() ?? "-"}/${r.notCounted}`).join(), "53/false,2.5/false,-/true", "stored");
   });
 
   // ---------- catalog ----------

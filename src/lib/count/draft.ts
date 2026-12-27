@@ -79,6 +79,14 @@ export function applyEdit(
   return { ...draft, entries };
 }
 
+/** "Still correct": the same value, confirmed again now, under the current check. */
+export function restamp(draft: Draft, productId: string, stamp: { geoCheckId: string; now: Date; newId: () => string }): Draft {
+  const entry = draft.entries[productId];
+  if (!entry) return draft;
+  const next = { ...entry, clientId: stamp.newId(), countedAt: stamp.now.toISOString(), geoCheckId: stamp.geoCheckId };
+  return { ...draft, entries: { ...draft.entries, [productId]: next } };
+}
+
 const isText = (v: unknown): v is string => typeof v === "string";
 
 /** Read what was stored. Anything unreadable or from another version is dropped, entry by entry. */

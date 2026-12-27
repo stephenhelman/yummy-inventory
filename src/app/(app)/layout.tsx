@@ -26,7 +26,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         </div>
         <div className={styles.tools}>
           <LanguageSwitch />
-          <LogoutButton />
+          <LogoutButton userId={user.id} />
         </div>
       </header>
       <main className={styles.main}>{children}</main>

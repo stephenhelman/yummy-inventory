@@ -5,7 +5,10 @@
 import { Prisma } from "../src/generated/prisma/client";
 import { assertNotProd } from "./check-env";
 import { databaseChecks } from "./check-count-db";
-import { applyEdit, emptyDraft, parseDraft, type Draft } from "../src/lib/count/draft";
+import { applyEdit, draftKey, emptyDraft, parseDraft, restamp, type Draft } from "../src/lib/count/draft";
+import { applyResults, buildSubmission, renameEntry, sendAll, type PostOutcome } from "../src/lib/count/submit";
+import type { SyncEntry, SyncResult } from "../src/lib/count/contract";
+import { discardPending, getPendingCount } from "../src/lib/offline/pending";
 import {
   COUNT_TIMING,
   MAX_BATCH,
@@ -192,6 +195,91 @@ async function main() {
     }
     const broken = { ...draft, entries: { ...draft.entries, p2: { productId: "p2" } } };
     eq(Object.keys(parseDraft(JSON.stringify(broken)).entries).join(), "p1", "only the broken entry is dropped");
+  });
+  const typedDraft = (rows: Record<string, { full?: string; loose?: string; cantCount?: boolean }>, unit = "bags") => {
+    let draft: Draft = emptyDraft();
+    for (const [id, patch] of Object.entries(rows)) {
+      draft = applyEdit(draft, { id, countUnit: unit }, patch, { geoCheckId: "g1", now: new Date(), newId: () => `c-${id}` });
+    }
+    return draft;
+  };
+  const product = (id: string, packSize: string | null = null, countUnit = "bags") => ({ id, countUnit, packSize });
+
+  check("submit: typed entries become sync entries; untouched and unreadable ones are not sent", () => {
+    const draft = typedDraft({ a: { full: "2", loose: "5" }, b: { cantCount: true }, c: { loose: "0" }, d: { loose: "abc" }, f: { loose: "1" } });
+    const products = [product("a", "24"), product("b"), product("c"), product("d"), product("e"), product("f", null, "lbs")];
+    const { send, broken } = buildSubmission(products, draft);
+    eq(send.map((e) => `${e.productId}:${e.quantity}:${e.notCounted}`).join(), "a:53:false,b:null:true,c:0:false", "sent");
+    eq(broken.map((b) => `${b.productId}:${b.why}`).join(), "d:invalid,f:unit", "held back");
+    eq(send[0].supersedesId, null, "not a correction");
+  });
+  check("submit: only accepted and duplicate leave the draft; a newer edit and a rejection stay", () => {
+    const draft = typedDraft({ a: { loose: "1" }, b: { loose: "2" }, c: { loose: "3" }, d: { loose: "4" } });
+    draft.check = { locationId: "l", geoCheckId: "g1", checkedAt: 0 };
+    const sent = buildSubmission(["a", "b", "c", "d"].map((i) => product(i)), draft).send;
+    const edited = applyEdit(draft, { id: "c", countUnit: "bags" }, { loose: "9" }, { geoCheckId: "g1", now: new Date(), newId: () => "newer" });
+    const out = applyResults(edited, sent, [
+      { clientId: "c-a", status: "accepted", id: "1" },
+      { clientId: "c-b", status: "duplicate", id: "2" },
+      { clientId: "c-c", status: "accepted", id: "3" },
+      { clientId: "c-d", status: "rejected", code: "QUANTITY_INVALID" },
+    ]);
+    eq(Object.keys(out.draft.entries).sort().join(), "c,d", "left");
+    eq(out.draft.entries.c.loose, "9", "newer value kept");
+    eq(out.saved.join(), "a,b,c", "saved");
+    eq(out.rejected.d.code, "QUANTITY_INVALID", "rejected");
+    eq(out.draft.check?.geoCheckId, "g1", "check kept");
+    const expired = applyResults(draft, sent, [{ clientId: "c-a", status: "rejected", code: "GEO_CHECK_EXPIRED" }]);
+    eq(expired.draft.check, null, "a refused check is forgotten");
+    const again = restamp(expired.draft, "a", { geoCheckId: "g2", now: new Date(), newId: () => "again" });
+    eq(`${again.entries.a.loose} ${again.entries.a.geoCheckId} ${again.entries.a.clientId}`, "1 g2 again", "still correct");
+    eq(renameEntry(draft, "c-a", "z").entries.a.clientId, "z", "rename");
+  });
+  check("submit: batches of 100, a failure part way stops, a conflict is retried once under a new id", async () => {
+    const entries = Array.from({ length: 205 }, (_, i) => ({ clientId: `c${i}`, productId: `p${i}` }) as SyncEntry);
+    const ok = (batch: SyncEntry[]): PostOutcome => ({ kind: "ok", results: batch.map((e) => ({ clientId: e.clientId, status: "accepted", id: e.clientId })) });
+    const run = async (post: (batch: SyncEntry[], call: number) => PostOutcome) => {
+      const sizes: number[] = [];
+      const answers: SyncResult[] = [];
+      const renames: string[] = [];
+      const stopped = await sendAll(entries, {
+        post: async (batch) => post(batch, sizes.push(batch.length)),
+        newId: () => "fresh",
+        renamed: (from, to) => renames.push(`${from}>${to}`),
+        answered: (_b, r) => answers.push(...r),
+      });
+      return { sizes: sizes.join(), answers, renames: renames.join(), stopped: stopped?.kind ?? null };
+    };
+    const all = await run(ok);
+    eq(all.sizes, "100,100,5", "sizes");
+    eq(all.answers.length, 205, "all answered");
+    const half = await run((batch, call) => (call === 2 ? { kind: "network" } : ok(batch)));
+    eq(`${half.stopped} ${half.answers.length} ${half.sizes}`, "network 100 100,100", "stopped after the first batch");
+    const clash = await run((batch, call) =>
+      call === 1
+        ? { kind: "ok", results: batch.map((e, i) => (i === 0 ? { clientId: e.clientId, status: "rejected", code: "CLIENT_ID_CONFLICT" } : { clientId: e.clientId, status: "accepted", id: "x" })) }
+        : ok(batch),
+    );
+    eq(clash.sizes, "100,1,100,5", "one retry");
+    eq(clash.renames, "c0>fresh", "new id");
+    eq(clash.answers.length, 205, "answered once each");
+    eq(clash.answers.some((r) => r.status === "rejected"), false, "conflict resolved");
+  });
+  check("sign out: counts the user's unsent entries, and discard removes only theirs", async () => {
+    const stored = new Map<string, string>();
+    const fake = { getItem: (k: string) => stored.get(k) ?? null, removeItem: (k: string) => void stored.delete(k) };
+    Object.assign(globalThis, { window: { localStorage: fake } });
+    try {
+      stored.set(draftKey("u1"), JSON.stringify(typedDraft({ a: { loose: "1" }, b: { cantCount: true } })));
+      stored.set(draftKey("u2"), JSON.stringify(typedDraft({ c: { loose: "1" } })));
+      eq(await getPendingCount("u1"), 2, "u1");
+      eq(await getPendingCount("nobody"), 0, "none");
+      await discardPending("u1");
+      eq(await getPendingCount("u1"), 0, "discarded");
+      eq(await getPendingCount("u2"), 1, "the other person's stays");
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
   });
   check("batch size is 100", () => {
     assert(MAX_BATCH === 100, "MAX_BATCH");

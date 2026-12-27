@@ -122,13 +122,18 @@
   },
   "shell": {
     "logout": "Cerrar sesión",
-    "pendingCounts": "{count, plural, one {Todavía hay # conteo por enviar. Conéctate a internet y espera a que se envíe antes de cerrar sesión.} other {Todavía hay # conteos por enviar. Conéctate a internet y espera a que se envíen antes de cerrar sesión.}}",
+    "pendingCounts": "{count, plural, one {# conteo aún no se ha enviado.} other {# conteos aún no se han enviado.}}",
     "roles": {
       "STAFF": "Personal",
       "MANAGER": "Gerente",
       "OWNER": "Dueño"
     },
-    "changePin": "Cambiar PIN"
+    "changePin": "Cambiar PIN",
+    "reviewPending": "Revisar",
+    "discard": "Descartar",
+    "discardConfirm": "{count, plural, one {¿Descartar # conteo? No se puede deshacer.} other {¿Descartar # conteos? No se puede deshacer.}}",
+    "discardYes": "Descartar y cerrar sesión",
+    "cancel": "Cancelar"
   },
   "admin": {
     "title": "Admin",
@@ -555,7 +560,6 @@
     "progress": "{done} de {total}",
     "nextEmpty": "Siguiente vacío",
     "allDone": "Todo lleno",
-    "entered": "{count} anotados",
     "full": "{unit} completos",
     "loose": "{unit} sueltos",
     "packs": "paquetes",
@@ -586,6 +590,29 @@
       "outside": "El personal solo puede contar en la tienda. Entra y toca Intentar de nuevo. Lo que escribiste está guardado.",
       "denied": "El personal solo cuenta en la tienda, así que la app necesita tu ubicación. Actívala para esta app y toca Intentar de nuevo.",
       "notConfigured": "El dueño debe configurar la ubicación de la tienda antes de que el personal pueda contar. Pregúntale al dueño."
+    },
+    "review": "Revisar ({count})",
+    "reviewTitle": "Revisar: {location}",
+    "send": "{count, plural, =0 {Nada que enviar} one {Enviar # conteo} other {Enviar # conteos}}",
+    "sending": "Enviando…",
+    "keepCounting": "Seguir contando",
+    "notCounted": "Sin contar ({count})",
+    "sent": "Enviado ✓",
+    "stillCorrect": "Sigue correcto",
+    "needFix": "{count, plural, one {# artículo no se envió. Mira abajo.} other {# artículos no se enviaron. Mira abajo.}}",
+    "sendFailed": "No se pudo enviar. No se perdió nada. Revisa tu señal e intenta de nuevo.",
+    "doneSent": "{count, plural, one {# conteo enviado} other {# conteos enviados}}",
+    "doneCant": "{count} marcados como “no se puede contar”",
+    "another": "Contar otra área",
+    "orphans": "{count, plural, one {# número escrito es de un artículo que ya no está en la lista.} other {# números escritos son de artículos que ya no están en la lista.}}",
+    "remove": "Quitar",
+    "reject": {
+      "GEO_CHECK_INVALID": "No se aceptó tu comprobación de ubicación. Confirma este número de nuevo.",
+      "GEO_CHECK_EXPIRED": "Tu comprobación de ubicación es muy antigua para esto. Confirma este número de nuevo.",
+      "COUNTED_AT_FUTURE": "Revisa el reloj del teléfono y confirma este número de nuevo.",
+      "PRODUCT_NOT_COUNTABLE": "Este artículo ya no se puede contar.",
+      "UNIT_CHANGED": "La unidad cambió. Escríbelo de nuevo.",
+      "OTHER": "No se aceptó. Escríbelo de nuevo."
     }
   }
 }

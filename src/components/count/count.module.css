@@ -11,7 +11,7 @@
 }
 .primary { background: var(--accent); color: #fff; }
 .secondary { background: #fff; color: var(--accent); }
-.primary:disabled { opacity: 0.6; cursor: default; }
+.primary:disabled { opacity: 0.45; cursor: default; }
 
 .locations, .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .location {
@@ -61,7 +61,19 @@
   margin: 0 calc(var(--space-3) * -1) calc(var(--space-3) * -1); padding: 0.75rem var(--space-3);
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); background: #fffaf3; border-top: 1px solid #ead9c4;
 }
-.entered { text-align: right; font-weight: 700; color: var(--muted); }
+
+.sent { color: #166534; font-weight: 700; }
+.success { background: #dcfce7; color: #166534; border-radius: var(--radius); padding: var(--space-3); display: grid; gap: 0.25rem; font-size: 1.125rem; font-weight: 700; }
+.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.item { background: #fff; border: 2px solid #ead9c8; border-radius: var(--radius); overflow: hidden; }
+.itemBad { border-color: #b91c1c; }
+.itemMain { width: 100%; min-height: 3.5rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; border: 0; background: transparent; font: inherit; color: var(--fg); text-align: left; cursor: pointer; touch-action: manipulation; }
+.itemName { font-weight: 600; overflow-wrap: anywhere; }
+.itemValue { font-weight: 700; text-align: right; }
+.itemNote { padding: 0 0.75rem 0.5rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; color: #b91c1c; font-weight: 600; }
+.notCounted summary { min-height: 3rem; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.notCounted ul { margin: 0; padding-left: 1.25rem; color: var(--muted); display: grid; gap: 0.25rem; }
+.itemMain:focus-visible, .notCounted summary:focus-visible { outline: 3px solid var(--fg); outline-offset: -3px; }
 
 .overlay { position: fixed; inset: 0; z-index: 10; background: rgba(42, 31, 26, 0.6); overflow: auto; padding: var(--space-3); display: grid; place-items: center; }
 .dialog { background: var(--bg); border-radius: var(--radius); padding: var(--space-3); width: 100%; max-width: 30rem; display: grid; gap: var(--space-3); }

@@ -60,7 +60,13 @@ function Field({
   );
 }
 
-function Row({ product, entry, onChange }: { product: CountProduct; entry: DraftEntry | undefined; onChange: ChangeHandler }) {
+function Row({ product, entry, sent, onChange }: {
+  product: CountProduct;
+  entry: DraftEntry | undefined;
+  /** Saved on the server since this screen was opened. */
+  sent: boolean;
+  onChange: ChangeHandler;
+}) {
   const t = useTranslations("count");
   const locale = useLocale();
   const name = (locale === "es" && product.nameEs) || product.name;
@@ -82,9 +88,10 @@ function Row({ product, entry, onChange }: { product: CountProduct; entry: Draft
   const bad = off || combined.kind !== "invalid" ? null : combined.field;
 
   return (
-    <li id={`p-${product.id}`} data-product={product.id} className={isFilled(product, entry) ? `${styles.row} ${styles.rowDone}` : styles.row}>
+    <li id={`p-${product.id}`} data-product={product.id} className={isFilled(product, entry) || (sent && !entry) ? `${styles.row} ${styles.rowDone}` : styles.row}>
       <div className={styles.rowHead}>
         <h2 className={styles.name}>{name}</h2>
+        {sent && !entry && <p className={styles.sent}>{t("sent")}</p>}
         {par && (
           <p className={styles.par}>
             {parSplit
